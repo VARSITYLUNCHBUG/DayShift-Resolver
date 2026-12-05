@@ -337,6 +337,7 @@ pub fn run() {
 mod adapter_tests {
     use super::*;
     use crate::sdr::Blocks;
+    use crate::wfp::Applied;
     use std::sync::Mutex;
 
     /// Lets a script open the real window with no admin rights and no real filters.
@@ -344,8 +345,9 @@ mod adapter_tests {
     struct FakeFirewall(Mutex<Option<String>>);
 
     impl Firewall for FakeFirewall {
-        fn stamp(&self) -> Option<String> {
-            self.0.lock().unwrap().clone()
+        fn applied(&self) -> Result<Option<Applied>, String> {
+            let stamp = self.0.lock().unwrap().clone();
+            Ok(stamp.map(|stamp| Applied { stamp, filters: 0 }))
         }
         fn apply(&self, stamp: &str, _blocks: &Blocks) -> Result<(), String> {
             *self.0.lock().unwrap() = Some(stamp.to_string());

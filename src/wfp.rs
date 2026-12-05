@@ -13,7 +13,7 @@ use std::mem::zeroed;
 use std::net::Ipv4Addr;
 use std::ptr::{null, null_mut};
 use std::sync::Mutex;
-use windows_sys::Win32::Foundation::HANDLE;
+use windows_sys::Win32::Foundation::{FWP_E_SUBLAYER_NOT_FOUND, HANDLE};
 use windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::*;
 use windows_sys::core::GUID;
 
@@ -31,8 +31,17 @@ const LAYER: GUID = FWPM_LAYER_ALE_AUTH_CONNECT_V4;
 pub static DROPS: Mutex<BTreeMap<(Ipv4Addr, String), u32>> = Mutex::new(BTreeMap::new());
 
 pub struct Engine {
-    handle: HANDLE,
+    /// Replaced if it stops answering, as after the filtering service restarts.
+    handle: Cell<HANDLE>,
     watcher: Cell<HANDLE>,
+}
+
+/// A block as the firewall holds it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Applied {
+    pub stamp: String,
+    /// How many filters are there, so ones removed behind our back are noticed.
+    pub filters: usize,
 }
 
 // The raw handles are only ever used by the thread that owns the Engine.
@@ -45,35 +54,83 @@ fn check(code: u32, what: &str) -> Result<(), String> {
     }
 }
 
+fn open_handle() -> Result<HANDLE, String> {
+    let mut handle = null_mut();
+    let code = unsafe { FwpmEngineOpen0(null(), RPC_C_AUTHN_WINNT, null(), null(), &mut handle) };
+    check(code, "FwpmEngineOpen0")?;
+    Ok(handle)
+}
+
 impl Engine {
     pub fn open() -> Result<Self, String> {
-        let mut handle = null_mut();
-        let code =
-            unsafe { FwpmEngineOpen0(null(), RPC_C_AUTHN_WINNT, null(), null(), &mut handle) };
-        check(code, "FwpmEngineOpen0")?;
         Ok(Self {
-            handle,
+            handle: Cell::new(open_handle()?),
             watcher: Cell::new(null_mut()),
         })
     }
 
-    /// The applied stamp, if any block is active.
-    pub fn stamp(&self) -> Option<String> {
+    /// The block in place, or `None` when there isn't one. An error means it couldn't be read,
+    /// which never means there is none. A failed read reopens the engine and tries once more.
+    pub fn applied(&self) -> Result<Option<Applied>, String> {
+        self.read_applied().or_else(|error| {
+            log!("{error}; reopening the filtering engine");
+            self.reopen()?;
+            self.read_applied()
+        })
+    }
+
+    fn read_applied(&self) -> Result<Option<Applied>, String> {
+        let Some(stamp) = self.description()? else {
+            return Ok(None);
+        };
+        Ok(Some(Applied {
+            stamp,
+            filters: self.filter_ids()?.len(),
+        }))
+    }
+
+    /// The sublayer's description, which holds the stamp.
+    fn description(&self) -> Result<Option<String>, String> {
         unsafe {
             let mut sublayer = null_mut();
-            if FwpmSubLayerGetByKey0(self.handle, &SUBLAYER, &mut sublayer) != 0 {
-                return None;
+            let code = FwpmSubLayerGetByKey0(self.handle.get(), &SUBLAYER, &mut sublayer);
+            if code == FWP_E_SUBLAYER_NOT_FOUND as u32 {
+                return Ok(None);
             }
+            check(code, "FwpmSubLayerGetByKey0")?;
             let text = (*sublayer).displayData.description;
-            let len = (0..).take_while(|&i| *text.add(i) != 0).count();
-            let stamp = from_wide(std::slice::from_raw_parts(text, len));
+            let stamp = if text.is_null() {
+                String::new()
+            } else {
+                let len = (0..).take_while(|&i| *text.add(i) != 0).count();
+                from_wide(std::slice::from_raw_parts(text, len))
+            };
             FwpmFreeMemory0((&raw mut sublayer).cast());
-            Some(stamp)
+            Ok(Some(stamp))
         }
+    }
+
+    fn reopen(&self) -> Result<(), String> {
+        let fresh = open_handle()?;
+        // A drop subscription belongs to the handle it was made on.
+        let watching = !self.watcher.replace(null_mut()).is_null();
+        unsafe { FwpmEngineClose0(self.handle.replace(fresh)) };
+        if watching {
+            self.watch_drops(true)?;
+        }
+        Ok(())
+    }
+
+    /// The applied stamp, for the live tests.
+    #[cfg(test)]
+    pub fn stamp(&self) -> Option<String> {
+        self.applied().unwrap().map(|applied| applied.stamp)
     }
 
     /// Atomically replaces any current block.
     pub fn apply(&self, stamp: &str, blocks: &Blocks) -> Result<(), String> {
+        // Reading first recovers a dead engine outside the transaction.
+        self.applied()?;
         self.transact(|| {
             self.remove_all()?;
             self.add_sublayer(stamp)?;
@@ -84,17 +141,19 @@ impl Engine {
     }
 
     pub fn clear(&self) -> Result<(), String> {
+        self.applied()?;
         self.transact(|| self.remove_all())
     }
 
     /// One transaction means no moment where relays are open or half-blocked mid-swap.
     fn transact(&self, work: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+        let handle = self.handle.get();
         unsafe {
-            check(FwpmTransactionBegin0(self.handle, 0), "transaction begin")?;
+            check(FwpmTransactionBegin0(handle, 0), "transaction begin")?;
             match work() {
-                Ok(()) => check(FwpmTransactionCommit0(self.handle), "transaction commit"),
+                Ok(()) => check(FwpmTransactionCommit0(handle), "transaction commit"),
                 Err(error) => {
-                    FwpmTransactionAbort0(self.handle);
+                    FwpmTransactionAbort0(handle);
                     Err(error)
                 }
             }
@@ -102,17 +161,17 @@ impl Engine {
     }
 
     fn remove_all(&self) -> Result<(), String> {
-        if self.stamp().is_none() {
+        if self.description()?.is_none() {
             return Ok(());
         }
         for id in self.filter_ids()? {
             check(
-                unsafe { FwpmFilterDeleteById0(self.handle, id) },
+                unsafe { FwpmFilterDeleteById0(self.handle.get(), id) },
                 "filter delete",
             )?;
         }
         check(
-            unsafe { FwpmSubLayerDeleteByKey0(self.handle, &SUBLAYER) },
+            unsafe { FwpmSubLayerDeleteByKey0(self.handle.get(), &SUBLAYER) },
             "sublayer delete",
         )
     }
@@ -125,14 +184,14 @@ impl Engine {
             template.actionMask = u32::MAX;
             let mut enumerator = null_mut();
             check(
-                FwpmFilterCreateEnumHandle0(self.handle, &template, &mut enumerator),
+                FwpmFilterCreateEnumHandle0(self.handle.get(), &template, &mut enumerator),
                 "filter enum open",
             )?;
             let mut ids = Vec::new();
             let result = loop {
                 let (mut entries, mut count) = (null_mut(), 0);
                 let code = FwpmFilterEnum0(
-                    self.handle,
+                    self.handle.get(),
                     enumerator,
                     ENUM_BATCH,
                     &mut entries,
@@ -154,7 +213,7 @@ impl Engine {
                     break Ok(());
                 }
             };
-            FwpmFilterDestroyEnumHandle0(self.handle, enumerator);
+            FwpmFilterDestroyEnumHandle0(self.handle.get(), enumerator);
             result.map(|()| ids)
         }
     }
@@ -168,7 +227,7 @@ impl Engine {
             sublayer.displayData.description = description.as_mut_ptr();
             sublayer.weight = SUBLAYER_WEIGHT;
             check(
-                FwpmSubLayerAdd0(self.handle, &sublayer, null_mut()),
+                FwpmSubLayerAdd0(self.handle.get(), &sublayer, null_mut()),
                 "sublayer add",
             )
         }
@@ -200,7 +259,7 @@ impl Engine {
             filter.filterCondition = conditions.as_mut_ptr();
             filter.action.r#type = FWP_ACTION_BLOCK;
             check(
-                FwpmFilterAdd0(self.handle, &filter, null_mut(), null_mut()),
+                FwpmFilterAdd0(self.handle.get(), &filter, null_mut(), null_mut()),
                 "filter add",
             )
         }
@@ -216,7 +275,7 @@ impl Engine {
                 let mut watcher = null_mut();
                 check(
                     FwpmNetEventSubscribe0(
-                        self.handle,
+                        self.handle.get(),
                         &subscription,
                         Some(on_net_event),
                         null(),
@@ -228,7 +287,7 @@ impl Engine {
             } else if !on && !current.is_null() {
                 self.watcher.set(null_mut());
                 check(
-                    FwpmNetEventUnsubscribe0(self.handle, current),
+                    FwpmNetEventUnsubscribe0(self.handle.get(), current),
                     "net event unsubscribe",
                 )?;
             }
@@ -242,13 +301,13 @@ impl Engine {
         unsafe {
             let mut persistent = false;
             let mut sublayer = null_mut();
-            if FwpmSubLayerGetByKey0(self.handle, &SUBLAYER, &mut sublayer) == 0 {
+            if FwpmSubLayerGetByKey0(self.handle.get(), &SUBLAYER, &mut sublayer) == 0 {
                 persistent |= (*sublayer).flags & FWPM_SUBLAYER_FLAG_PERSISTENT != 0;
                 FwpmFreeMemory0((&raw mut sublayer).cast());
             }
             for id in self.filter_ids().unwrap() {
                 let mut filter = null_mut();
-                assert_eq!(FwpmFilterGetById0(self.handle, id, &mut filter), 0);
+                assert_eq!(FwpmFilterGetById0(self.handle.get(), id, &mut filter), 0);
                 persistent |= (*filter).flags & FWPM_FILTER_FLAG_PERSISTENT != 0;
                 FwpmFreeMemory0((&raw mut filter).cast());
             }

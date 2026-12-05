@@ -642,6 +642,8 @@ struct Open {
 pub struct LiveRoute {
     open: Option<Open>,
     closed: Option<Route>,
+    /// When `closed` happened, with the date, so it compares across midnight.
+    closed_at: String,
     table: Vec<PingEntry>,
     table_at: String,
     /// Whether the last ticket was for a hideout lobby rather than a match.
@@ -679,6 +681,7 @@ impl LiveRoute {
                 && let Some(open) = self.open.take()
                 && open.is_match
             {
+                self.closed_at = stamp.to_string();
                 self.closed = Some(Route {
                     site: open.site,
                     ms: open.ms,
@@ -731,7 +734,7 @@ impl LiveRoute {
                 })
             });
         match (measured, &self.closed) {
-            (Some(measured), Some(closed)) if closed.at >= measured.at => Some(closed.clone()),
+            (Some(_), Some(closed)) if self.closed_at >= self.table_at => Some(closed.clone()),
             (Some(measured), _) => Some(measured),
             (None, closed) => closed.clone(),
         }
@@ -1811,6 +1814,17 @@ mod tests {
         route.feed("11/05 19:10:00 [SteamNetSockets] Ping location: sgp=99+12/100+12");
         let now = route.current("sgp").unwrap();
         assert_eq!((now.ms, now.state), (99, RouteState::Measured));
+    }
+
+    #[test]
+    fn a_measurement_after_midnight_replaces_last_nights_match() {
+        let mut route = LiveRoute::default();
+        route.feed("11/05 23:50:00 [SteamNetSockets] [#1 SDR server vport 0] Selecting sgp#1 (1.1.1.1:1) as primary.  (Ping = 121 = 120+1+0 (front+interior+remote).  Rank=1 Score=1)");
+        route.feed(
+            "11/05 23:59:00 [SteamNetSockets] [#1 SDR server vport 0] closed by app (1) NETWORK_X",
+        );
+        route.feed("11/06 00:10:00 [SteamNetSockets] Ping location: sgp=99+12/100+12");
+        assert_eq!(route.current("sgp").unwrap().state, RouteState::Measured);
     }
 
     /// Lines from the 11/13 log: a hideout lobby connection, then a match, with IDs replaced.

@@ -123,7 +123,7 @@ try {
     Start-Sleep -Seconds 7
     $direct = @(UiNames $app.Hwnd | Where-Object { $_ -like 'Direct:*' })[0]
     Note "direct: $direct"
-    Note ('game: ' + @(UiNames $app.Hwnd | Where-Object { $_ -like 'Game:*' -or $_ -like 'ExitLag route:*' })[0])
+    Note ('game: ' + @(UiNames $app.Hwnd | Where-Object { $_ -like 'Game:*' -or $_ -like 'ExitLag:*' })[0])
     Check 'the direct counter reports on the pick' ($direct -match [regex]::Escape($openCode))
     [W]::Shot($app.Hwnd, (Join-Path $OutDir 'picked.png'))
 

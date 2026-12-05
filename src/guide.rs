@@ -138,6 +138,9 @@ Game
 
 Connection Hold
     In match      A pick that closes this match's server waits for it to end.
+    ... after     A pick is waiting, and applies when the match ends.
+    Measuring     The game is running and hasn't measured yet.
+    Checking      The game is open and its log hasn't been written yet.
     Ready         The game measured your pick and no blocked server.
     Restart game  The game measured before this pick. Restart only the game.
     Next launch   The game will measure your pick when it starts.

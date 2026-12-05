@@ -5,6 +5,7 @@ use super::app::{App, Page};
 use super::theme;
 use crate::sdr::{self, Blocks};
 use crate::session::{self, Firewall};
+use crate::wfp::Applied;
 use eframe::egui::{self, Key, Theme};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -25,9 +26,15 @@ const NO_BLOCK: &str = "No block - all servers";
 #[derive(Clone, Default)]
 struct FakeFirewall(Arc<Mutex<Option<String>>>);
 
-impl Firewall for FakeFirewall {
+impl FakeFirewall {
     fn stamp(&self) -> Option<String> {
         self.0.lock().unwrap().clone()
+    }
+}
+
+impl Firewall for FakeFirewall {
+    fn applied(&self) -> Result<Option<Applied>, String> {
+        Ok(self.stamp().map(|stamp| Applied { stamp, filters: 0 }))
     }
     fn apply(&self, stamp: &str, _blocks: &Blocks) -> Result<(), String> {
         *self.0.lock().unwrap() = Some(stamp.to_string());

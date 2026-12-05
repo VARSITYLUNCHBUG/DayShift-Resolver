@@ -11,7 +11,7 @@ use crate::log;
 use crate::monitor::{self, Chip, Control, Direct, GameLog, Monitor};
 use crate::sdr::{self, Blocks, Client, Pops};
 use crate::settings::{self, Row, Settings};
-use crate::wfp::Engine;
+use crate::wfp::{Applied, Engine};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -30,15 +30,16 @@ const MAX_JITTER_MS: u32 = 15_000;
 
 /// What the session blocks with. The real one is the WFP [`Engine`].
 pub trait Firewall: Send + 'static {
-    fn stamp(&self) -> Option<String>;
+    /// The block in place. An error means it couldn't be read, which never means there is none.
+    fn applied(&self) -> Result<Option<Applied>, String>;
     fn apply(&self, stamp: &str, blocks: &Blocks) -> Result<(), String>;
     fn clear(&self) -> Result<(), String>;
     fn watch_drops(&self, on: bool) -> Result<(), String>;
 }
 
 impl Firewall for Engine {
-    fn stamp(&self) -> Option<String> {
-        Engine::stamp(self)
+    fn applied(&self) -> Result<Option<Applied>, String> {
+        Engine::applied(self)
     }
     fn apply(&self, stamp: &str, blocks: &Blocks) -> Result<(), String> {
         Engine::apply(self, stamp, blocks)
@@ -143,13 +144,13 @@ impl Output {
                 let pick = match (status.pick.as_str(), &status.pick_desc) {
                     ("", _) => "pick: none, all servers open".to_string(),
                     (pick, Some(desc)) => format!(
-                        "pick: {pick} {desc}{}, {} relays blocked across {} sites",
+                        "pick: {pick} {desc}{}, {} blocked across {}",
                         status
                             .backup
                             .as_ref()
                             .map_or(String::new(), |backup| format!(", backup {backup}")),
-                        status.blocked,
-                        status.sites_blocked
+                        crate::plural(status.blocked, "relay"),
+                        crate::plural(status.sites_blocked, "site")
                     ),
                     (pick, None) => format!("pick: {pick}, not in the loaded relay list"),
                 };
@@ -187,7 +188,11 @@ enum Message {
         silent: bool,
         reply: Sender<Reply>,
     },
-    Relays(Pops),
+    /// A relay list, and whether every app's config is in it yet.
+    Relays {
+        pops: Pops,
+        complete: bool,
+    },
     Offline,
     Monitor(Monitor),
 }
@@ -221,7 +226,10 @@ impl Handle {
     /// Hands the session a relay list, as a fetch would.
     #[cfg(test)]
     pub fn inject_relays(&self, pops: Pops) {
-        let _ = self.tx.send(Message::Relays(pops));
+        let _ = self.tx.send(Message::Relays {
+            pops,
+            complete: true,
+        });
     }
 
     /// Hands the session a counter update, as the monitor thread would.
@@ -310,7 +318,7 @@ fn refresh_every(minutes: u32) -> Duration {
 
 /// Keeps each app's last good config, so one failed fetch never shrinks the merged relay set.
 fn fetch_loop(tx: &Sender<Message>, wake: &Receiver<Wake>, minutes: u32) {
-    let client = Client::new();
+    let mut client = None;
     let mut refresh = refresh_every(minutes);
     let mut cache: [Option<Pops>; sdr::APPS.len()] = Default::default();
     let mut backoff = RETRY_MIN;
@@ -318,9 +326,15 @@ fn fetch_loop(tx: &Sender<Message>, wake: &Receiver<Wake>, minutes: u32) {
         let fetched_at = Instant::now();
         let mut all_ok = true;
         for (slot, app) in cache.iter_mut().zip(sdr::APPS) {
+            // A client that couldn't be made is tried again, not remembered as broken.
+            if client.is_none() {
+                client = Client::new()
+                    .inspect_err(|error| log!("fetch: {error}"))
+                    .ok();
+            }
             let result = client
                 .as_ref()
-                .map_err(Clone::clone)
+                .ok_or_else(|| "no connection".to_string())
                 .and_then(|client| client.config(app));
             match result {
                 Ok(pops) => {
@@ -334,7 +348,10 @@ fn fetch_loop(tx: &Sender<Message>, wake: &Receiver<Wake>, minutes: u32) {
             }
         }
         let message = if cache.iter().any(Option::is_some) {
-            Message::Relays(sdr::merge(cache.iter().flatten()))
+            Message::Relays {
+                pops: sdr::merge(cache.iter().flatten()),
+                complete: cache.iter().all(Option::is_some),
+            }
         } else {
             Message::Offline
         };
@@ -376,6 +393,10 @@ struct Session<F, H> {
     firewall: F,
     host: H,
     pops: Pops,
+    /// Whether `pops` has every app's relays. An incomplete list never rewrites a block.
+    complete: bool,
+    /// The block couldn't be read, so nothing may be lifted until it has been.
+    unread: bool,
     pick: String,
     backup: Option<String>,
     /// A pick and backup waiting for the match to end. Memory only: the active pick lives in WFP.
@@ -397,13 +418,14 @@ struct Session<F, H> {
 impl<F: Firewall, H: Host> Session<F, H> {
     /// Recovers the pick from the firewall, so reopening mid-session picks up where it left off.
     fn new(firewall: F, host: H, wake: Sender<Wake>) -> Self {
-        let (pick, backup) = sdr::sites_in_stamp(&firewall.stamp().unwrap_or_default());
-        Self {
+        let mut session = Self {
             firewall,
             host,
             pops: Pops::new(),
-            pick,
-            backup,
+            complete: true,
+            unread: true,
+            pick: String::new(),
+            backup: None,
             pending: None,
             offline: false,
             error: None,
@@ -416,6 +438,24 @@ impl<F: Firewall, H: Host> Session<F, H> {
             monitor: Monitor::default(),
             sent_targets: None,
             game_running: diag::game_running,
+        };
+        session.recover();
+        session
+    }
+
+    /// Takes the pick from the block in place, if it can be read.
+    fn recover(&mut self) {
+        match self.firewall.applied() {
+            Ok(applied) => {
+                let stamp = applied.map_or_else(String::new, |applied| applied.stamp);
+                (self.pick, self.backup) = sdr::sites_in_stamp(&stamp);
+                self.unread = false;
+                self.error = None;
+            }
+            Err(error) => {
+                log!("the block couldn't be read: {error}");
+                self.error = Some(error);
+            }
         }
     }
 
@@ -433,7 +473,8 @@ impl<F: Firewall, H: Host> Session<F, H> {
                     silent,
                     reply,
                 }) => self.request(&line, silent, &reply),
-                Ok(Message::Relays(pops)) => {
+                Ok(Message::Relays { pops, complete }) => {
+                    self.complete = complete;
                     self.relays(pops);
                     self.host.changed();
                 }
@@ -480,7 +521,12 @@ impl<F: Firewall, H: Host> Session<F, H> {
             .collect();
         self.pops = pops;
         self.offline = false;
-        if self.holding() {
+        if self.unread {
+            self.recover();
+        }
+        if self.unread {
+            // Reconciling with an unknown pick could lift a block that is on.
+        } else if self.holding() {
             log!("relay list changed, holding the filter update while a game runs");
         } else if let Err(error) = self.reconcile() {
             // Runs even when nothing changed, which restores filters removed behind our back; an
@@ -500,12 +546,14 @@ impl<F: Firewall, H: Host> Session<F, H> {
         if open.is_empty() || !open.iter().all(|site| self.pops.contains_key(*site)) {
             return false;
         }
-        let Some(current) = self.firewall.stamp() else {
+        let Ok(Some(current)) = self.firewall.applied() else {
             return false;
         };
-        let wanted = sdr::stamp(&open, &sdr::blocklist(&self.pops, &open));
-        current != wanted
-            && sdr::sites_in_stamp(&current) == (self.pick.clone(), self.backup.clone())
+        if sdr::filters_in_stamp(&current.stamp).is_some_and(|wrote| wrote != current.filters) {
+            return false;
+        }
+        current.stamp != sdr::stamp(&open, &sdr::blocklist(&self.pops, &open))
+            && sdr::sites_in_stamp(&current.stamp) == (self.pick.clone(), self.backup.clone())
             && (self.game_running)()
     }
 
@@ -781,15 +829,27 @@ impl<F: Firewall, H: Host> Session<F, H> {
     fn apply_pick(&mut self, server: String, backup: Option<String>) -> Reply {
         self.pending = None;
         let changed = server != self.pick || backup != self.backup;
+        if changed && !self.complete && !matches!(self.firewall.applied(), Ok(None)) {
+            return Err("the relay list is still loading, try again in a moment".to_string());
+        }
+        let previous = (
+            self.pick.clone(),
+            self.backup.clone(),
+            self.monitor.direct.clone(),
+        );
         if server != self.pick {
             // A figure for the last pick would be wrong until the monitor measures this one.
             self.monitor.direct = Direct::Waiting;
         }
         self.pick = server;
         self.backup = backup;
-        let result = self.reconcile();
+        if let Err(error) = self.reconcile() {
+            // The filters didn't change, so neither does what status says.
+            (self.pick, self.backup, self.monitor.direct) = previous;
+            return Err(error);
+        }
+        self.unread = false;
         self.sync_monitor();
-        result?;
         if changed {
             let _ = self.wake.send(Wake::Soon);
         }
@@ -812,12 +872,17 @@ impl<F: Firewall, H: Host> Session<F, H> {
     /// Only opens relays, so it never waits for a match.
     fn clear_pick(&mut self) -> Reply {
         self.pending = None;
-        self.monitor.direct = Direct::NoPick;
-        self.pick.clear();
-        self.backup = None;
-        let result = self.reconcile();
+        let previous = (
+            std::mem::take(&mut self.pick),
+            self.backup.take(),
+            std::mem::replace(&mut self.monitor.direct, Direct::NoPick),
+        );
+        if let Err(error) = self.reconcile() {
+            (self.pick, self.backup, self.monitor.direct) = previous;
+            return Err(error);
+        }
+        self.unread = false;
         self.sync_monitor();
-        result?;
         Ok(Output::Status(Box::new(self.status())))
     }
 
@@ -857,29 +922,40 @@ impl<F: Firewall, H: Host> Session<F, H> {
     /// Makes the firewall match the pick. Filter writes make Windows re-check every live flow, so
     /// this only writes when the stamp differs. Data problems leave the current block in place.
     fn reconcile(&mut self) -> Result<(), String> {
+        let result = self.write_block();
+        self.error = result.as_ref().err().cloned();
+        result
+    }
+
+    fn write_block(&self) -> Result<(), String> {
         let open = self.open_sites();
-        let result = if open.is_empty() {
-            self.firewall.clear()
-        } else if !open.iter().all(|site| self.pops.contains_key(*site)) {
+        if open.is_empty() {
+            return self.firewall.clear();
+        }
+        if !open.iter().all(|site| self.pops.contains_key(*site)) {
             if !self.pops.is_empty() {
                 log!(
                     "{:?} not all in config; keeping current block",
                     open.join(" + ")
                 );
             }
-            Ok(())
-        } else {
-            let blocks = sdr::blocklist(&self.pops, &open);
-            let stamp = sdr::stamp(&open, &blocks);
-            if self.firewall.stamp().as_deref() == Some(&stamp) {
+            return Ok(());
+        }
+        let blocks = sdr::blocklist(&self.pops, &open);
+        let stamp = sdr::stamp(&open, &blocks);
+        let sites = (self.pick.clone(), self.backup.clone());
+        match self.firewall.applied()? {
+            Some(current) if current.stamp == stamp && current.filters == blocks.len() => Ok(()),
+            // A list that lacks an app's relays could shrink the block, so it waits.
+            Some(current) if !self.complete && sdr::sites_in_stamp(&current.stamp) == sites => {
+                log!("relay list incomplete; keeping current block");
                 Ok(())
-            } else {
+            }
+            _ => {
                 log!("apply: {stamp}, {} site filters", blocks.len());
                 self.firewall.apply(&stamp, &blocks)
             }
-        };
-        self.error = result.as_ref().err().cloned();
-        result
+        }
     }
 
     fn start_report(&mut self, every: Option<u64>) -> Reply {
@@ -920,6 +996,8 @@ mod tests {
     #[derive(Default)]
     struct FakeState {
         stamp: Mutex<Option<String>>,
+        filters: AtomicUsize,
+        unreadable: AtomicBool,
         writes: AtomicUsize,
         fail_apply: AtomicBool,
         watching: AtomicBool,
@@ -928,19 +1006,35 @@ mod tests {
     #[derive(Clone, Default)]
     struct FakeFirewall(Arc<FakeState>);
 
-    impl Firewall for FakeFirewall {
+    impl FakeFirewall {
         fn stamp(&self) -> Option<String> {
             self.0.stamp.lock().unwrap().clone()
         }
-        fn apply(&self, stamp: &str, _blocks: &Blocks) -> Result<(), String> {
+    }
+
+    impl Firewall for FakeFirewall {
+        fn applied(&self) -> Result<Option<Applied>, String> {
+            if self.0.unreadable.load(Ordering::Relaxed) {
+                return Err("unreadable".to_string());
+            }
+            Ok(self.stamp().map(|stamp| Applied {
+                stamp,
+                filters: self.0.filters.load(Ordering::Relaxed),
+            }))
+        }
+        fn apply(&self, stamp: &str, blocks: &Blocks) -> Result<(), String> {
             if self.0.fail_apply.load(Ordering::Relaxed) {
                 return Err("denied".to_string());
             }
+            self.0.filters.store(blocks.len(), Ordering::Relaxed);
             self.0.writes.fetch_add(1, Ordering::Relaxed);
             *self.0.stamp.lock().unwrap() = Some(stamp.to_string());
             Ok(())
         }
         fn clear(&self) -> Result<(), String> {
+            if self.0.fail_apply.load(Ordering::Relaxed) {
+                return Err("denied".to_string());
+            }
             *self.0.stamp.lock().unwrap() = None;
             Ok(())
         }
@@ -1027,7 +1121,7 @@ mod tests {
         assert_eq!(status.backup.as_deref(), Some("waw"));
         assert_eq!((status.blocked, status.sites_blocked), (1, 1));
         assert!(
-            Output::Status(Box::new(status)).render()[0].contains("backup waw, 1 relays blocked")
+            Output::Status(Box::new(status)).render()[0].contains("backup waw, 1 relay blocked")
         );
 
         let (wake, _wake_rx) = channel();
@@ -1153,6 +1247,66 @@ mod tests {
         let (wake, _wake_rx) = channel();
         let session = Session::new(firewall, FakeHost::default(), wake);
         assert_eq!(session.pick, "waw");
+    }
+
+    #[test]
+    fn a_failed_switch_leaves_status_as_it_was() {
+        let (mut session, firewall, _, _wake) = session();
+        run(&mut session, "set pick fra").unwrap();
+        firewall.0.fail_apply.store(true, Ordering::Relaxed);
+        run(&mut session, "set pick waw").unwrap_err();
+        assert_eq!(session.pick, "fra");
+        run(&mut session, "clear pick").unwrap_err();
+        assert_eq!(session.pick, "fra");
+        assert_eq!(session.status().blocked, 2);
+    }
+
+    #[test]
+    fn removed_filters_are_written_again() {
+        let (mut session, firewall, _, _wake) = session();
+        run(&mut session, "set pick fra").unwrap();
+        firewall.0.filters.store(1, Ordering::Relaxed);
+        session.relays(pops());
+        assert_eq!(writes(&firewall), 2);
+    }
+
+    #[test]
+    fn an_incomplete_list_never_rewrites_a_block() {
+        let (mut session, firewall, _, _wake) = session();
+        run(&mut session, "set pick fra").unwrap();
+        let before = firewall.stamp();
+        let mut partial = pops();
+        partial.remove("waw");
+        session.complete = false;
+        session.relays(partial);
+        assert_eq!(firewall.stamp(), before);
+        let error = run(&mut session, "set pick jnb").unwrap_err();
+        assert!(error.contains("still loading"), "{error}");
+        assert_eq!(session.pick, "fra");
+        run(&mut session, "clear pick").unwrap();
+        assert_eq!(firewall.stamp(), None);
+        run(&mut session, "set pick jnb").unwrap();
+        assert!(
+            firewall.stamp().unwrap().starts_with("jnb "),
+            "no block to shrink"
+        );
+    }
+
+    #[test]
+    fn a_block_that_cannot_be_read_is_never_lifted() {
+        let firewall = FakeFirewall::default();
+        *firewall.0.stamp.lock().unwrap() = Some("waw 0123".to_string());
+        firewall.0.unreadable.store(true, Ordering::Relaxed);
+        let (wake, _wake_rx) = channel();
+        let mut session = Session::new(firewall.clone(), FakeHost::default(), wake);
+        session.relays(pops());
+        assert_eq!(firewall.stamp().as_deref(), Some("waw 0123"));
+        assert_eq!(session.status().error.as_deref(), Some("unreadable"));
+
+        firewall.0.unreadable.store(false, Ordering::Relaxed);
+        session.relays(pops());
+        assert_eq!(session.pick, "waw");
+        assert_eq!(session.status().error, None);
     }
 
     #[test]

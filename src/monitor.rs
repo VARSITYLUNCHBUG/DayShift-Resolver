@@ -387,11 +387,8 @@ impl LogTail {
             self.head = head.to_vec();
         }
         if self.offset == 0 {
+            // A line cut in half here has no timestamp, so it's ignored when read.
             self.offset = length.saturating_sub(MAX_FIRST_READ);
-            if self.offset > 0 {
-                // The first line would be cut in half, so skip it.
-                self.partial.clear();
-            }
         }
         self.offset
     }
@@ -402,7 +399,9 @@ impl LogTail {
         let Some(end) = self.partial.iter().rposition(|byte| *byte == b'\n') else {
             return;
         };
-        let complete: Vec<u8> = self.partial.drain(..=end).collect();
+        // Splitting leaves a small buffer behind, rather than one the size of a first read.
+        let rest = self.partial.split_off(end + 1);
+        let complete = std::mem::replace(&mut self.partial, rest);
         for line in complete.split(|byte| *byte == b'\n') {
             self.route.feed(&String::from_utf8_lossy(line));
         }
@@ -450,8 +449,7 @@ impl LogTail {
         if self.seen == now_seen {
             return Ok(());
         }
-        self.wrote |= self.seen.is_some();
-        self.seen = now_seen;
+        let wrote = self.seen.is_some();
         let mut file: File = diag::open_shared(path)?;
         let length = metadata.len();
         let mut head = vec![0; HEAD_BYTES];
@@ -462,6 +460,9 @@ impl LogTail {
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)?;
         self.feed(&bytes);
+        // Only a read that worked counts, so a failed one is tried again.
+        self.wrote |= wrote;
+        self.seen = now_seen;
         Ok(())
     }
 }
@@ -901,6 +902,14 @@ mod tests {
         tail.feed(end);
         assert_eq!(tail.route.current("sgp").unwrap().ms, 120);
         assert_eq!(tail.offset, LOCATION.len() as u64);
+    }
+
+    #[test]
+    fn a_failed_read_is_tried_again() {
+        let mut tail = LogTail::default();
+        // A folder has a size and time but can't be opened as a file.
+        assert!(tail.read_new(&std::env::temp_dir()).is_err());
+        assert_eq!(tail.seen, None);
     }
 
     #[test]

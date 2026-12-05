@@ -168,12 +168,13 @@ fn survives_exit_part1() {
 #[ignore = "needs admin; run by the live-test script"]
 fn survives_exit_part2() {
     let engine = Engine::open().unwrap();
-    let _guard = ClearOnDrop(&engine);
     assert_eq!(
         engine.stamp().as_deref(),
         Some(STAMP),
         "block did not outlive its process"
     );
+    // Only from here, so a real pick is never cleared when the check above fails.
+    let _guard = ClearOnDrop(&engine);
     assert!(!engine.has_persistent_objects(), "would survive reboot");
 }
 

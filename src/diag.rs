@@ -74,21 +74,27 @@ pub const IP_GENERAL_FAILURE: u32 = 11050;
 pub fn report(pops: &Pops, open: &[&str]) -> Vec<String> {
     let mut lines = vec![format!("-- processes: {}", processes())];
     let blocks = blocklist(pops, open);
-    if blocks.is_empty() {
+    if open.is_empty() {
         lines.push("-- picking: nothing, all relays open".to_string());
+    } else if !open.iter().all(|code| pops.contains_key(*code)) {
+        lines.push(format!(
+            "-- picking: {}: not in the loaded relay list, so any block already on stays",
+            open.join(" + ")
+        ));
     } else {
         let blocked: usize = blocks.values().map(Vec::len).sum();
         lines.push(format!(
-            "-- picking: {}: {blocked} relays blocked across {} sites",
+            "-- picking: {}: {} blocked across {}",
             open.join(" + "),
-            blocks.len()
+            crate::plural(blocked, "relay"),
+            crate::plural(blocks.len(), "site")
         ));
         for code in open {
             let pop = &pops[*code];
             lines.push(format!(
-                "   {code} {}: {} relays open",
+                "   {code} {}: {} open",
                 pop.desc,
-                pop.ips.len()
+                crate::plural(pop.ips.len(), "relay")
             ));
             let ips: Vec<Ipv4Addr> = pop.ips.iter().copied().collect();
             for (rtt, ip) in probe(&ips) {
@@ -431,5 +437,20 @@ pub fn ping(ip: Ipv4Addr) -> Result<u32, u32> {
             0 => Ok(reply.RoundTripTime),
             code => Err(code),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_report_never_calls_a_block_with_no_list_open() {
+        let lines = report(&Pops::new(), &["fra"]).join(
+            "
+",
+        );
+        assert!(lines.contains("any block already on stays"), "{lines}");
+        assert!(!lines.contains("all relays open"), "{lines}");
     }
 }

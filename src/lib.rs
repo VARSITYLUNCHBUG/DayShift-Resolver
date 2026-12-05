@@ -24,6 +24,12 @@ mod wfp;
 #[cfg(test)]
 mod live_tests;
 
+/// "1 relay", "2 relays".
+fn plural(count: usize, word: &str) -> String {
+    let s = if count == 1 { "" } else { "s" };
+    format!("{count} {word}{s}")
+}
+
 /// NUL-terminated UTF-16 for Win32 calls.
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()

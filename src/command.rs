@@ -256,7 +256,7 @@ static COMMANDS: &[Spec] = &[
         params: &[Param::Option {
             name: "--every",
             value: "<secs>",
-            about: "Seconds between reports, from 1 to 3600 (default 5)",
+            about: "Seconds between reports, from 1 to 3600 (default: the report_every setting)",
         }],
         summary: "Repeat the report and collect blocked traffic",
         build: |args| {

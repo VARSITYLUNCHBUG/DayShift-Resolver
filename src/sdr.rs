@@ -4,7 +4,6 @@ use crate::wide;
 use miniserde::{Deserialize, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::c_void;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::net::Ipv4Addr;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::GetLastError;
@@ -120,9 +119,35 @@ pub fn blocklist<'a>(pops: &'a Pops, open: &[&str]) -> Blocks<'a> {
 /// Identifies an applied state, so unchanged data never touches the filters. The open sites are
 /// readable in it, which is how a reopened app recovers them.
 pub fn stamp(open: &[&str], blocks: &Blocks) -> String {
-    let mut hasher = DefaultHasher::new();
-    blocks.hash(&mut hasher);
-    format!("{} {:016x}", open.join("+"), hasher.finish())
+    format!(
+        "{} {:016x} {}",
+        open.join("+"),
+        fingerprint(blocks),
+        blocks.len()
+    )
+}
+
+/// How many filters a stamp was written with. `None` for stamps from before they said.
+pub fn filters_in_stamp(stamp: &str) -> Option<usize> {
+    stamp.split(' ').nth(2)?.parse().ok()
+}
+
+/// FNV-1a, because the standard library's hasher may change between Rust releases, and an updated
+/// app must not rewrite filters that are already right.
+fn fingerprint(blocks: &Blocks) -> u64 {
+    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const PRIME: u64 = 0x0100_0000_01b3;
+    blocks
+        .iter()
+        .flat_map(|(code, ips)| {
+            code.bytes()
+                .chain([0])
+                .chain((ips.len() as u32).to_le_bytes())
+                .chain(ips.iter().flat_map(Ipv4Addr::octets))
+        })
+        .fold(OFFSET, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(PRIME)
+        })
 }
 
 /// The open sites a stamp names: the pick, and the backup if there is one.
@@ -340,6 +365,15 @@ mod tests {
         .unwrap();
         let blocks = blocklist(&pops, &["fra", "waw"]);
         assert_eq!(blocks.keys().copied().collect::<Vec<_>>(), ["jnb"]);
+    }
+
+    #[test]
+    fn stamps_never_change_between_builds() {
+        let blocks = Blocks::from([("fra", vec![Ipv4Addr::new(1, 1, 1, 1)])]);
+        assert_eq!(stamp(&["waw"], &blocks), "waw fdeef45d3ffe8f35 1");
+        assert_eq!(filters_in_stamp(&stamp(&["waw"], &blocks)), Some(1));
+        assert_eq!(filters_in_stamp("waw 0123"), None);
+        assert_ne!(stamp(&["waw"], &Blocks::new()), stamp(&["waw"], &blocks));
     }
 
     #[test]

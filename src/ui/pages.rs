@@ -147,7 +147,11 @@ pub fn status_rows(status: &Status) -> Vec<StatusRow> {
         });
         rows.push(row(
             "Blocked",
-            format!("{} relays, {} sites", status.blocked, status.sites_blocked),
+            format!(
+                "{}, {}",
+                crate::plural(status.blocked, "relay"),
+                crate::plural(status.sites_blocked, "site")
+            ),
             Some("Every relay outside your pick and backup."),
         ));
     }

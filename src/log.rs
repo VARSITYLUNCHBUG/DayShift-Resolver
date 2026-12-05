@@ -91,8 +91,12 @@ pub fn line(text: String) {
         "{:02}:{:02}:{:02}.{:03} {text}\r\n",
         time.wHour, time.wMinute, time.wSecond, time.wMilliseconds
     );
+    // The file outlives the day, so its lines carry the date too.
     if let Some(file) = FILE.lock().unwrap().as_mut() {
-        file.write(&stamped);
+        file.write(&format!(
+            "{}-{:02}-{:02} {stamped}",
+            time.wYear, time.wMonth, time.wDay
+        ));
     }
     {
         let mut pending = PENDING.lock().unwrap();

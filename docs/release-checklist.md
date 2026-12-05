@@ -45,7 +45,7 @@ is gone.
 - [ ] Filters removed by hand come back at the next refresh.
 - [ ] A custom game: `Relays: 1 valid` and a primary on the pick in F3.
 - [ ] A real match, with and without ExitLag.
-- [ ] The second counter during a boosted match says `ExitLag route`, and without ExitLag says `Game`.
+- [ ] The second counter during a boosted match says `ExitLag`, and without ExitLag says `Game`.
 - [ ] `--backup` and the default backup setting keep a failover relay in the game.
 - [ ] `hold_in_game` during a real relay list change.
 - [ ] No visible effect on the game's frame rate with the window open beside it.
