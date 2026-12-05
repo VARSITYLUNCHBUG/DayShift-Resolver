@@ -650,15 +650,17 @@ fn analyze_log_reports_on_the_configured_file() {
     .unwrap();
     session.settings.log_path = Some(path.display().to_string());
     session.pick = "fra".to_string();
-    let Output::Lines(lines) = run(&mut session, "analyze log").unwrap() else {
+    let Output::Report { findings, lines } = run(&mut session, "analyze log").unwrap() else {
         panic!();
     };
     std::fs::remove_file(&path).unwrap();
+    let expected = "Primary relay fra#1 is on your pick";
     assert!(
-        lines
-            .join("\n")
-            .contains("Primary relay fra#1 is on your pick")
+        findings
+            .iter()
+            .any(|finding| finding.text.contains(expected))
     );
+    assert!(lines.join("\n").contains(expected));
 }
 
 #[test]
@@ -672,10 +674,114 @@ fn analyze_log_explains_a_missing_file() {
 #[test]
 fn the_guide_is_a_command() {
     let (mut session, _, _, _wake) = session();
-    let Output::Lines(lines) = run(&mut session, "show guide").unwrap() else {
+    let output = run(&mut session, "show guide").unwrap();
+    assert!(output.render().join("\n").contains("CUSTOM GAME"));
+    let Output::Guide(sections) = output else {
         panic!();
     };
-    assert!(lines.join("\n").contains("CUSTOM GAME"));
+    assert!(sections.iter().any(|section| section.title == "KEYS"));
+}
+
+fn status_after(session: &mut TestSession, message_fresh: bool) -> RelayList {
+    session.offline = !message_fresh;
+    session.status().relays
+}
+
+#[test]
+fn status_says_how_good_the_relay_list_is() {
+    let (wake, _wake_rx) = channel();
+    let mut session = Session::new(FakeFirewall::default(), FakeHost::default(), wake);
+    assert_eq!(status_after(&mut session, true), RelayList::Loading);
+    assert_eq!(status_after(&mut session, false), RelayList::Offline);
+    session.relays(pops());
+    assert_eq!(status_after(&mut session, true), RelayList::Current);
+    assert_eq!(status_after(&mut session, false), RelayList::Stale);
+}
+
+#[test]
+fn apply_pending_switches_mid_match() {
+    let (mut session, firewall, _, _wake) = session();
+    assert!(run(&mut session, "apply pending").is_err());
+    run(&mut session, "set pick fra").unwrap();
+    session.monitor_changed(playing(RouteState::InMatch, "fra", true));
+    run(&mut session, "set pick waw").unwrap();
+    assert!(firewall.stamp().unwrap().starts_with("fra "));
+    run(&mut session, "apply pending").unwrap();
+    assert!(firewall.stamp().unwrap().starts_with("waw "));
+    assert_eq!(session.pending, None);
+}
+
+#[test]
+fn a_pick_that_fails_to_apply_stays_waiting() {
+    let (mut session, firewall, _, _wake) = session();
+    run(&mut session, "set pick fra").unwrap();
+    session.monitor_changed(playing(RouteState::InMatch, "fra", true));
+    run(&mut session, "set pick waw").unwrap();
+    firewall.0.fail_apply.store(true, Ordering::Relaxed);
+    assert_eq!(run(&mut session, "apply pending").unwrap_err(), "denied");
+    assert_eq!(session.status().pending.unwrap().server, "waw");
+}
+
+#[test]
+fn show_setup_says_what_match_detection_has() {
+    let (mut session, _, _, _wake) = session();
+    session.setup_found = |_| (true, false);
+    let Output::Setup(setup) = run(&mut session, "show setup").unwrap() else {
+        panic!();
+    };
+    assert!(setup.steam && !setup.log_found && !setup.game && !setup.done);
+    let text = Output::Setup(setup).render().join("\n");
+    assert!(text.contains("-condebug -lognetapi"), "{text}");
+    assert!(text.contains("game log: not found"), "{text}");
+    run(&mut session, "set config setup_done on").unwrap();
+    let Output::Setup(setup) = run(&mut session, "show setup").unwrap() else {
+        panic!();
+    };
+    assert!(setup.done);
+}
+
+#[test]
+fn a_block_already_on_counts_as_set_up() {
+    let firewall = FakeFirewall::default();
+    *firewall.0.stamp.lock().unwrap() = Some("waw 0123".to_string());
+    let (wake, _wake_rx) = channel();
+    let session = Session::new(firewall, FakeHost::default(), wake);
+    assert!(session.settings.setup_done);
+}
+
+#[test]
+fn putting_every_setting_back_keeps_setup_done() {
+    let (mut session, _, _, _wake) = session();
+    run(&mut session, "set config setup_done on").unwrap();
+    run(&mut session, "clear config").unwrap();
+    assert!(session.settings.setup_done);
+}
+
+#[test]
+fn about_and_notices_are_built_in() {
+    let (mut session, _, _, _wake) = session();
+    let about = run(&mut session, "show about").unwrap().render().join("\n");
+    assert!(about.contains(env!("CARGO_PKG_VERSION")), "{about}");
+    assert!(about.contains("MIT License"), "{about}");
+    let notices = run(&mut session, "show notices")
+        .unwrap()
+        .render()
+        .join("\n");
+    assert!(notices.contains("windows-sys"), "{notices}");
+}
+
+#[test]
+fn open_goes_only_to_its_own_targets() {
+    let (mut session, _, _, _wake) = session();
+    session.open = |target| match target {
+        Target::Wiki => Err("no browser".to_string()),
+        _ => Ok(()),
+    };
+    run(&mut session, "open folder data").unwrap();
+    assert_eq!(
+        run(&mut session, "open link wiki").unwrap_err(),
+        "no browser"
+    );
 }
 
 #[test]
@@ -738,7 +844,9 @@ fn a_pick_that_would_cut_the_match_waits_for_it_to_end() {
     };
     assert_eq!(writes(&firewall), 1, "the match's relays stay open");
     assert_eq!(session.pick, "fra");
-    assert_eq!(status.pending.as_deref(), Some("waw"));
+    assert_eq!(status.pending.as_ref().unwrap().server, "waw");
+    assert_eq!(status.pending.as_ref().unwrap().desc, "Warsaw (Poland)");
+    assert_eq!(status.hold, Hold::Pending);
     assert_eq!(status.hold_chip().unwrap().value, "waw after match");
 
     session.monitor_changed(playing(RouteState::InMatch, "fra", true));

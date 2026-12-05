@@ -1,6 +1,49 @@
 //! The text behind the F1 window and `show guide`. Only states what's been verified, and says so
 //! where something hasn't been.
 
+/// What turns on the log that match detection reads.
+pub const LAUNCH_OPTIONS: &str = "-condebug -lognetapi";
+
+/// One part of the guide, for a screen that shows them apart.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Section {
+    /// Empty for the introduction.
+    pub title: String,
+    pub lines: Vec<String>,
+}
+
+/// Headings are all capitals at the start of a line.
+fn is_heading(line: &str) -> bool {
+    line.starts_with(|c: char| c.is_ascii_uppercase())
+        && !line.chars().any(|c| c.is_ascii_lowercase())
+}
+
+/// The guide split at its headings, without the blank lines around each part.
+pub fn sections() -> Vec<Section> {
+    let mut sections = vec![Section {
+        title: String::new(),
+        lines: Vec::new(),
+    }];
+    for line in GUIDE.lines() {
+        if is_heading(line) {
+            sections.push(Section {
+                title: line.to_string(),
+                lines: Vec::new(),
+            });
+        } else if let Some(section) = sections.last_mut()
+            && !(section.lines.is_empty() && line.is_empty())
+        {
+            section.lines.push(line.to_string());
+        }
+    }
+    for section in &mut sections {
+        while section.lines.last().is_some_and(String::is_empty) {
+            section.lines.pop();
+        }
+    }
+    sections
+}
+
 const GUIDE: &str = r"DayShift Resolver help
 
 Test your connection in a custom game before you trust it in a real match.
@@ -196,6 +239,20 @@ mod tests {
         assert!(at("READ THE REPORT") < at("REAL MATCH"));
         assert!(at("REAL MATCH") < at("LEAVE LOGGING ON"));
         assert!(text.contains("-condebug -lognetapi"));
+    }
+
+    #[test]
+    fn the_guide_splits_at_its_headings() {
+        let sections = sections();
+        assert_eq!(sections[0].title, "");
+        assert_eq!(sections[0].lines[0], "DayShift Resolver help");
+        let keys = sections.last().unwrap();
+        assert_eq!(keys.title, "KEYS");
+        assert!(keys.lines[0].contains("F1"));
+        for section in &sections {
+            assert!(!section.lines.is_empty(), "{}", section.title);
+            assert_ne!(section.lines.last().map(String::as_str), Some(""));
+        }
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Snapshots behind the diagnostic commands: running processes, routes and relay latency.
 
 use crate::analysis::{self, Context};
+use crate::command::Target;
 use crate::from_wide;
 use crate::sdr::{Pops, blocklist};
 use crate::wfp::DROPS;
@@ -26,7 +27,8 @@ use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW,
 };
 use windows_sys::Win32::UI::Shell::{
-    FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_ProgramFilesX86, SHGetKnownFolderPath,
+    FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_ProgramFilesX86, FOLDERID_Windows,
+    SHGetKnownFolderPath,
 };
 use windows_sys::core::{GUID, PCWSTR, PWSTR};
 use windows_sys::w;
@@ -241,6 +243,35 @@ pub fn data_dir() -> Option<PathBuf> {
         return Some(PathBuf::from(folder));
     }
     known_folder(&FOLDERID_LocalAppData).map(|base| base.join(APP_FOLDER))
+}
+
+/// Opens one of the app's few outside targets in the desktop shell. Explorer hands it to the shell
+/// that's already running, so a browser doesn't inherit this app's admin rights.
+pub fn open(target: Target) -> Result<(), String> {
+    let what: OsString = match target {
+        Target::DataFolder => {
+            let folder = data_dir().ok_or("Windows didn't say where the data folder is")?;
+            fs::create_dir_all(&folder)
+                .map_err(|error| format!("can't create the data folder: {error}"))?;
+            folder.into_os_string()
+        }
+        Target::Releases => concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest").into(),
+        Target::Wiki => concat!(env!("CARGO_PKG_REPOSITORY"), "/wiki").into(),
+    };
+    // By its full path, so nothing else named explorer.exe can run with admin rights.
+    let explorer = known_folder(&FOLDERID_Windows)
+        .ok_or("Windows didn't say where it's installed")?
+        .join("explorer.exe");
+    std::process::Command::new(explorer)
+        .arg(what)
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| format!("can't open it: {error}"))
+}
+
+/// Whether Steam is installed, and whether the game's log can be found.
+pub fn setup_found(configured: Option<&str>) -> (bool, bool) {
+    (!steam_folders().is_empty(), find_log(configured).is_ok())
 }
 
 fn registry_text(root: HKEY, key: PCWSTR, value: PCWSTR) -> Option<String> {

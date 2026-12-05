@@ -28,6 +28,7 @@ pub enum Command {
     },
     ClearPick,
     ClearPending,
+    ApplyPending,
     RefreshRelays,
     ShowRoutes {
         server: Option<String>,
@@ -53,7 +54,19 @@ pub enum Command {
     },
     AnalyzeLog,
     ShowGuide,
+    ShowSetup,
+    ShowAbout,
+    ShowNotices,
+    Open(Target),
     Quit,
+}
+
+/// The only things the app opens outside itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    DataFolder,
+    Releases,
+    Wiki,
 }
 
 enum Param {
@@ -77,6 +90,8 @@ enum Param {
         name: &'static str,
         about: &'static str,
     },
+    /// One required word from a short list.
+    Choice(&'static [&'static str]),
 }
 
 #[derive(Default)]
@@ -85,6 +100,7 @@ struct Args {
     topic: Option<String>,
     key: Option<String>,
     value: Option<String>,
+    choice: Option<&'static str>,
     options: Vec<(&'static str, String)>,
     flags: Vec<&'static str>,
 }
@@ -208,6 +224,13 @@ static COMMANDS: &[Spec] = &[
         build: |_| Ok(Command::ClearScreen),
     },
     Spec {
+        verb: "apply",
+        noun: "pending",
+        params: &[],
+        summary: "Switch to the waiting pick now, even though it cuts the match",
+        build: |_| Ok(Command::ApplyPending),
+    },
+    Spec {
         verb: "refresh",
         noun: "relays",
         params: &[],
@@ -325,6 +348,46 @@ static COMMANDS: &[Spec] = &[
         build: |_| Ok(Command::ShowGuide),
     },
     Spec {
+        verb: "show",
+        noun: "setup",
+        params: &[],
+        summary: "Show what match detection still needs",
+        build: |_| Ok(Command::ShowSetup),
+    },
+    Spec {
+        verb: "show",
+        noun: "about",
+        params: &[],
+        summary: "Show the version and licence",
+        build: |_| Ok(Command::ShowAbout),
+    },
+    Spec {
+        verb: "show",
+        noun: "notices",
+        params: &[],
+        summary: "Print the licences of the code this app is built from",
+        build: |_| Ok(Command::ShowNotices),
+    },
+    Spec {
+        verb: "open",
+        noun: "folder",
+        params: &[Param::Choice(&["data"])],
+        summary: "Open the folder with the settings and log",
+        build: |_| Ok(Command::Open(Target::DataFolder)),
+    },
+    Spec {
+        verb: "open",
+        noun: "link",
+        params: &[Param::Choice(&["releases", "wiki"])],
+        summary: "Open the releases page or the wiki in your browser",
+        build: |args| {
+            Ok(Command::Open(match args.choice {
+                Some("releases") => Target::Releases,
+                _ => Target::Wiki,
+            }))
+        },
+    },
+    Spec {
         verb: "quit",
         noun: "",
         params: &[],
@@ -355,6 +418,8 @@ impl Spec {
                 Param::Value => "<value>".to_string(),
                 Param::Option { name, value, .. } => format!("[{name} {value}]"),
                 Param::Flag { name, .. } => format!("[{name}]"),
+                Param::Choice([only]) => (*only).to_string(),
+                Param::Choice(choices) => format!("<{}>", choices.join("|")),
             });
         }
         usage
@@ -385,6 +450,7 @@ impl Spec {
                 Param::Flag { name, about } => {
                     lines.push(format!("  {name}  {about}"));
                 }
+                Param::Choice(_) => {}
             }
         }
         lines
@@ -455,6 +521,10 @@ pub fn parse(line: &str) -> Result<Command, String> {
             Param::Flag { name, .. } if name == word => Some(*name),
             _ => None,
         });
+        let choice = spec.params.iter().find_map(|param| match param {
+            Param::Choice(choices) => choices.iter().find(|choice| *choice == word),
+            _ => None,
+        });
         if let Some((name, value)) = option {
             let Some(given) = rest.next() else {
                 return Err(format!("{name} needs {value}. Usage: {}", spec.usage()));
@@ -462,6 +532,10 @@ pub fn parse(line: &str) -> Result<Command, String> {
             args.options.push((name, given.clone()));
         } else if let Some(name) = flag {
             args.flags.push(name);
+        } else if let Some(choice) = choice
+            && args.choice.is_none()
+        {
+            args.choice = Some(choice);
         } else if takes_key && args.key.is_none() {
             if !settings::is_key(word) {
                 return Err(format!("unknown setting '{word}'. Try 'show config'"));
@@ -494,6 +568,13 @@ pub fn parse(line: &str) -> Result<Command, String> {
     }
     if takes_value && args.value.is_none() {
         return Err(format!("missing <value>. Usage: {}", spec.usage()));
+    }
+    let needs_choice = spec
+        .params
+        .iter()
+        .any(|param| matches!(param, Param::Choice(_)));
+    if needs_choice && args.choice.is_none() {
+        return Err(format!("say what to open. Usage: {}", spec.usage()));
     }
     (spec.build)(args)
 }
@@ -724,6 +805,17 @@ fn arguments(previous: &[String], word: &str, servers: &[ServerName]) -> Vec<Can
             Param::Value if given.len() == 1 => {
                 candidates.extend(values_for(&given[0], word, servers));
             }
+            Param::Choice(choices) if given.is_empty() => {
+                candidates.extend(
+                    choices
+                        .iter()
+                        .filter(|choice| choice.starts_with(word))
+                        .map(|choice| Candidate {
+                            text: (*choice).to_string(),
+                            note: String::new(),
+                        }),
+                );
+            }
             _ => {}
         }
     }
@@ -826,6 +918,10 @@ mod tests {
                 Param::Server { required: true } => line.push_str(" fra"),
                 Param::Key { required: true } => line.push_str(" ping_every"),
                 Param::Value => line.push_str(" 5"),
+                Param::Choice(choices) => {
+                    line.push(' ');
+                    line.push_str(choices[0]);
+                }
                 _ => {}
             }
         }
@@ -1140,13 +1236,32 @@ mod tests {
         assert!(help_for("set pick").join("\n").contains("<server>"));
         assert!(help_for("start report --ev").join("\n").contains("--every"));
         let partial = help_for("show");
-        assert_eq!(partial.len(), 6, "{partial:?}");
+        assert_eq!(partial.len(), 9, "{partial:?}");
         assert!(help_for("wibble").len() >= COMMANDS.len());
     }
 
     #[test]
     fn help_rejects_unknown_topics() {
         assert!(help(Some("wibble")).is_err());
-        assert_eq!(help(Some("show")).unwrap().len(), 6);
+        assert_eq!(help(Some("show")).unwrap().len(), 9);
+    }
+
+    #[test]
+    fn open_takes_only_its_own_targets() {
+        assert_eq!(
+            parse("open folder DATA"),
+            Ok(Command::Open(Target::DataFolder))
+        );
+        assert_eq!(
+            parse("open link releases"),
+            Ok(Command::Open(Target::Releases))
+        );
+        assert_eq!(parse("open link wiki"), Ok(Command::Open(Target::Wiki)));
+        assert!(parse("open link").unwrap_err().contains("<releases|wiki>"));
+        assert!(parse("open link https://example.com").is_err());
+        assert!(parse("open folder wiki").is_err());
+        assert_eq!(texts("open link "), ["releases", "wiki"]);
+        assert_eq!(texts("open link w"), ["wiki"]);
+        assert!(texts("open link wiki ").is_empty());
     }
 }

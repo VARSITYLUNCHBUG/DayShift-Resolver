@@ -6,7 +6,7 @@ use crate::command;
 use crate::editor::{Action, Editor, Key as EditorKey};
 use crate::log;
 use crate::monitor::{Chip, Tone};
-use crate::session::{Handle, Server, Status};
+use crate::session::{Handle, RelayList, Server, Status};
 use crate::settings::{Kind, Row};
 use eframe::egui::{
     self, Color32, CornerRadius, Event, EventFilter, FontFamily, FontId, Id, Key, Label, Margin,
@@ -155,16 +155,19 @@ pub fn status_rows(status: &Status) -> Vec<StatusRow> {
             Some("Every relay outside your pick and backup."),
         ));
     }
-    rows.push(if status.offline {
-        row(
+    rows.push(match status.relays {
+        RelayList::Offline => row(
             "Relay list",
             "Offline".to_string(),
             Some("Steam couldn't be reached. Retrying. The block stays as it is."),
-        )
-    } else if status.loaded {
-        row("Relay list", "Up to date".to_string(), None)
-    } else {
-        row("Relay list", "Loading".to_string(), None)
+        ),
+        RelayList::Stale => row(
+            "Relay list",
+            "Not refreshed".to_string(),
+            Some("The last refresh didn't fully succeed, so the earlier list is in use. Retrying."),
+        ),
+        RelayList::Current => row("Relay list", "Up to date".to_string(), None),
+        RelayList::Loading => row("Relay list", "Loading".to_string(), None),
     });
     if let Some(error) = &status.error {
         rows.push(row("Error", error.clone(), None));
@@ -522,7 +525,7 @@ fn perform(action: Action, session: &Handle) {
 mod tests {
     use super::*;
     use crate::analysis::GameView;
-    use crate::monitor::Monitor;
+    use crate::monitor::{Hold, Monitor};
 
     fn status() -> Status {
         Status {
@@ -531,8 +534,8 @@ mod tests {
             backup: None,
             blocked: 0,
             sites_blocked: 0,
-            loaded: true,
-            offline: false,
+            relays: RelayList::Current,
+            hold: Hold::Quiet,
             error: None,
             monitor: Monitor::default(),
             pending: None,
@@ -604,7 +607,7 @@ mod tests {
     #[test]
     fn status_rows_cover_failures() {
         let rows = status_rows(&Status {
-            offline: true,
+            relays: RelayList::Offline,
             error: Some("denied".to_string()),
             ..status()
         });

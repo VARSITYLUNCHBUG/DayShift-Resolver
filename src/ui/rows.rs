@@ -2,7 +2,7 @@
 
 use crate::monitor::Chip;
 use crate::regions;
-use crate::session::{Server, Status};
+use crate::session::{RelayList, Server, Status};
 
 pub const NO_BLOCK_LABEL: &str = "No block - all servers";
 
@@ -136,9 +136,13 @@ pub fn title(status: &Status) -> String {
     if let Some(error) = &status.error {
         return format!("DayShift Resolver - {error}");
     }
-    let offline = if status.offline { " (offline)" } else { "" };
+    let offline = if status.relays == RelayList::Offline {
+        " (offline)"
+    } else {
+        ""
+    };
     if status.pick.is_empty() {
-        if !status.loaded && !status.offline {
+        if status.relays == RelayList::Loading {
             return "DayShift Resolver - loading".to_string();
         }
         return format!("DayShift Resolver - no block{offline}");
@@ -160,7 +164,7 @@ pub fn title(status: &Status) -> String {
 mod tests {
     use super::*;
     use crate::analysis::GameView;
-    use crate::monitor::{Direct, Monitor};
+    use crate::monitor::{Direct, Hold, Monitor};
 
     fn server(code: &str, desc: &str) -> Server {
         Server {
@@ -177,8 +181,8 @@ mod tests {
             backup: None,
             blocked: 0,
             sites_blocked: 0,
-            loaded: true,
-            offline: false,
+            relays: RelayList::Current,
+            hold: Hold::Quiet,
             error: None,
             monitor: Monitor::default(),
             pending: None,
@@ -384,14 +388,14 @@ mod tests {
         assert_eq!(title(&status()), "DayShift Resolver - no block");
         assert_eq!(
             title(&Status {
-                loaded: false,
+                relays: RelayList::Loading,
                 ..status()
             }),
             "DayShift Resolver - loading"
         );
         assert_eq!(
             title(&Status {
-                offline: true,
+                relays: RelayList::Offline,
                 ..status()
             }),
             "DayShift Resolver - no block (offline)"

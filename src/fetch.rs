@@ -28,6 +28,8 @@ pub struct Relays {
     pub pops: Pops,
     /// Whether every app's config is in `pops` yet.
     pub complete: bool,
+    /// Whether the latest round reached every app, rather than relying on an earlier one.
+    pub fresh: bool,
 }
 
 /// One app's connection and last good config.
@@ -53,11 +55,15 @@ impl Source {
 }
 
 /// Every list loaded so far, merged. `None` if none has.
-fn merged<'a>(caches: impl Iterator<Item = Option<&'a Pops>> + Clone) -> Option<Relays> {
+fn merged<'a>(
+    caches: impl Iterator<Item = Option<&'a Pops>> + Clone,
+    fresh: bool,
+) -> Option<Relays> {
     caches.clone().flatten().next()?;
     Some(Relays {
         complete: caches.clone().all(|cache| cache.is_some()),
         pops: sdr::merge(caches.flatten()),
+        fresh,
     })
 }
 
@@ -116,7 +122,8 @@ fn run(wakes: &Receiver<Wake>, minutes: u32, deliver: impl Fn(Option<Relays>) ->
                 }
             }
         }
-        if !deliver(merged(sources.iter().map(|source| source.cache.as_ref()))) {
+        let caches = sources.iter().map(|source| source.cache.as_ref());
+        if !deliver(merged(caches, all_ok)) {
             return;
         }
         let delay = if all_ok {
@@ -159,12 +166,12 @@ mod tests {
     #[test]
     fn a_list_is_complete_only_once_every_app_has_loaded() {
         let (fra, waw) = (list("fra", "1.1.1.1"), list("waw", "2.2.2.2"));
-        assert!(merged([None, None].into_iter()).is_none());
-        let partial = merged([Some(&fra), None].into_iter()).unwrap();
-        assert!(!partial.complete);
+        assert!(merged([None, None].into_iter(), false).is_none());
+        let partial = merged([Some(&fra), None].into_iter(), false).unwrap();
+        assert!(!partial.complete && !partial.fresh);
         assert_eq!(partial.pops.len(), 1);
-        let whole = merged([Some(&fra), Some(&waw)].into_iter()).unwrap();
-        assert!(whole.complete);
+        let whole = merged([Some(&fra), Some(&waw)].into_iter(), true).unwrap();
+        assert!(whole.complete && whole.fresh);
         assert_eq!(whole.pops.len(), 2);
     }
 }

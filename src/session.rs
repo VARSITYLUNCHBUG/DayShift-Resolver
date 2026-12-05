@@ -4,12 +4,12 @@
 //! [`Host`] gives it the few things it needs from whichever front-end started it.
 
 use crate::analysis::{self, GameView};
-use crate::command::{self, Command, ServerName};
+use crate::command::{self, Command, ServerName, Target};
 use crate::diag;
 use crate::fetch::{self, Wake};
 use crate::guide;
 use crate::log;
-use crate::monitor::{self, Chip, Control, Direct, GameLog, Monitor};
+use crate::monitor::{self, Chip, Control, Direct, GameLog, Hold, Monitor};
 use crate::sdr::{self, Blocks, Pops};
 use crate::settings::{self, Row, Settings};
 use crate::wfp::{Applied, Engine};
@@ -61,6 +61,26 @@ pub struct Server {
     pub relays: usize,
 }
 
+/// How good the relay list is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RelayList {
+    #[default]
+    Loading,
+    Current,
+    /// Loaded earlier, and the latest refresh didn't fully succeed.
+    Stale,
+    /// Nothing has loaded and the last attempt failed.
+    Offline,
+}
+
+/// A pick waiting for the match to end.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pending {
+    pub server: String,
+    pub desc: String,
+    pub backup: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Status {
     /// Empty when nothing is picked.
@@ -70,25 +90,23 @@ pub struct Status {
     pub backup: Option<String>,
     pub blocked: usize,
     pub sites_blocked: usize,
-    pub loaded: bool,
-    pub offline: bool,
+    pub relays: RelayList,
+    /// Why the firewall couldn't be read or written, if it couldn't.
     pub error: Option<String>,
     pub monitor: Monitor,
     /// A pick waiting for the match to end, so switching doesn't cut it.
-    pub pending: Option<String>,
+    pub pending: Option<Pending>,
     /// Whether the game's ping table matches the block.
     pub view: GameView,
+    /// What a switch still needs.
+    pub hold: Hold,
 }
 
 impl Status {
     /// Whether a pick waits for a match, and what a switch still needs.
     pub fn hold_chip(&self) -> Option<Chip> {
-        monitor::hold_chip(
-            &self.pick,
-            self.pending.as_deref(),
-            self.view,
-            &self.monitor,
-        )
+        let pending = self.pending.as_ref().map(|pending| pending.server.as_str());
+        monitor::hold_chip(&self.pick, pending, self.view, &self.monitor)
     }
 
     /// The counters and the hold, in the order the window shows them.
@@ -109,6 +127,84 @@ pub enum Output {
     Servers(Vec<Server>),
     Status(Box<Status>),
     Config(Vec<Row>),
+    /// The game log report: what it found, and the whole text.
+    Report {
+        findings: Vec<analysis::Finding>,
+        lines: Vec<String>,
+    },
+    Guide(Vec<guide::Section>),
+    Setup(Setup),
+    About(About),
+}
+
+/// What match detection has and still needs.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Setup {
+    pub steam: bool,
+    pub log_found: bool,
+    /// A game is running.
+    pub game: bool,
+    pub game_log: GameLog,
+    pub exitlag: bool,
+    /// The first run screen has been finished or skipped, or a block was already on.
+    pub done: bool,
+}
+
+impl Setup {
+    fn render(&self) -> Vec<String> {
+        let found = |yes| if yes { "found" } else { "not found" };
+        let game = match (self.game, self.game_log) {
+            (false, _) => "not running",
+            (true, GameLog::Writing) => "running and writing its log",
+            (true, GameLog::Silent) => "running without writing its log",
+            (true, _) => "running, log not written yet",
+        };
+        vec![
+            format!("first run: {}", if self.done { "done" } else { "not done" }),
+            format!("launch options: {}", guide::LAUNCH_OPTIONS),
+            format!("Steam: {}", found(self.steam)),
+            format!("game log: {}", found(self.log_found)),
+            format!("game: {game}"),
+            format!(
+                "ExitLag: {}",
+                if self.exitlag {
+                    "running"
+                } else {
+                    "not running"
+                }
+            ),
+        ]
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct About {
+    pub version: &'static str,
+    pub repository: &'static str,
+    pub licence: &'static str,
+}
+
+const ABOUT: About = About {
+    version: env!("CARGO_PKG_VERSION"),
+    repository: env!("CARGO_PKG_REPOSITORY"),
+    licence: include_str!("../LICENSE"),
+};
+
+/// Built in, because an update replaces only the exe.
+const NOTICES: &str = include_str!("../assets/THIRD_PARTY_NOTICES.txt");
+
+impl About {
+    fn render(&self) -> Vec<String> {
+        let mut lines = vec![
+            format!("DayShift Resolver {}", self.version),
+            self.repository.to_string(),
+            String::new(),
+        ];
+        lines.extend(self.licence.lines().map(str::to_string));
+        lines.push(String::new());
+        lines.push("'show notices' prints the licences of the code it's built from.".to_string());
+        lines
+    }
 }
 
 impl Output {
@@ -148,11 +244,16 @@ impl Output {
                     (pick, None) => format!("pick: {pick}, not in the loaded relay list"),
                 };
                 let mut lines = vec![pick];
-                if !status.loaded {
-                    lines.push("relays: not loaded yet".to_string());
-                }
-                if status.offline {
-                    lines.push("network: offline, retrying".to_string());
+                match status.relays {
+                    RelayList::Current => {}
+                    RelayList::Loading => lines.push("relays: not loaded yet".to_string()),
+                    RelayList::Stale => {
+                        lines.push("relays: couldn't refresh, using the last list".to_string());
+                    }
+                    RelayList::Offline => {
+                        lines.push("relays: not loaded yet".to_string());
+                        lines.push("network: offline, retrying".to_string());
+                    }
                 }
                 if let Some(error) = &status.error {
                     lines.push(format!("error: {error}"));
@@ -169,6 +270,10 @@ impl Output {
                     ]
                 })
                 .collect(),
+            Self::Report { lines, .. } => lines.clone(),
+            Self::Guide(_) => guide::lines(),
+            Self::Setup(setup) => setup.render(),
+            Self::About(about) => about.render(),
         }
     }
 }
@@ -205,6 +310,7 @@ enum Message {
     Relays {
         pops: Pops,
         complete: bool,
+        fresh: bool,
     },
     Offline,
     Monitor(Monitor),
@@ -234,6 +340,7 @@ impl Handle {
         let _ = self.tx.send(Message::Relays {
             pops,
             complete: true,
+            fresh: true,
         });
     }
 
@@ -271,6 +378,7 @@ pub fn spawn(firewall: impl Firewall, host: impl Host) -> Handle {
         let message = relays.map_or(Message::Offline, |relays| Message::Relays {
             pops: relays.pops,
             complete: relays.complete,
+            fresh: relays.fresh,
         });
         fetch_tx.send(message).is_ok()
     });
@@ -284,6 +392,7 @@ pub fn spawn(firewall: impl Firewall, host: impl Host) -> Handle {
     session.settings = settings;
     session.settings_path = settings_path;
     session.control = Some(control);
+    session.adopt_pick();
     let handle = Handle {
         tx,
         servers: session.servers.clone(),
@@ -297,7 +406,13 @@ pub fn spawn(firewall: impl Firewall, host: impl Host) -> Handle {
 pub fn spawn_offline(firewall: impl Firewall, host: impl Host) -> Handle {
     let (tx, rx) = channel();
     let (wake, wake_rx) = channel();
-    let session = Session::new(firewall, host, wake);
+    let mut session = Session::new(firewall, host, wake);
+    // Nothing outside the test: no Steam, and nothing opened.
+    session.setup_found = |configured| {
+        let log = configured.is_some_and(|path| std::path::Path::new(path).is_file());
+        (false, log)
+    };
+    session.open = |_| Ok(());
     let handle = Handle {
         tx,
         servers: session.servers.clone(),
@@ -322,6 +437,8 @@ struct Session<F, H> {
     pops: Pops,
     /// Whether `pops` has every app's relays. An incomplete list never rewrites a block.
     complete: bool,
+    setup_found: fn(Option<&str>) -> (bool, bool),
+    open: fn(Target) -> Result<(), String>,
     /// The block couldn't be read, so nothing may be lifted until it has been.
     unread: bool,
     pick: String,
@@ -350,6 +467,8 @@ impl<F: Firewall, H: Host> Session<F, H> {
             host,
             pops: Pops::new(),
             complete: true,
+            setup_found: diag::setup_found,
+            open: diag::open,
             unread: true,
             pick: String::new(),
             backup: None,
@@ -378,10 +497,21 @@ impl<F: Firewall, H: Host> Session<F, H> {
                 (self.pick, self.backup) = sdr::sites_in_stamp(&stamp);
                 self.unread = false;
                 self.error = None;
+                self.adopt_pick();
             }
             Err(error) => {
                 log!("the block couldn't be read: {error}");
                 self.error = Some(error);
+            }
+        }
+    }
+
+    /// Someone with a block already on has set the app up, so the first run screen isn't for them.
+    fn adopt_pick(&mut self) {
+        if !self.pick.is_empty() && !self.settings.setup_done {
+            self.settings.setup_done = true;
+            if let Err(error) = self.save_settings() {
+                log!("{error}");
             }
         }
     }
@@ -400,9 +530,14 @@ impl<F: Firewall, H: Host> Session<F, H> {
                     silent,
                     reply,
                 }) => self.request(&line, silent, &reply),
-                Ok(Message::Relays { pops, complete }) => {
+                Ok(Message::Relays {
+                    pops,
+                    complete,
+                    fresh,
+                }) => {
                     self.complete = complete;
                     self.relays(pops);
+                    self.offline = !fresh;
                     self.host.changed();
                 }
                 Ok(Message::Offline) => {
@@ -557,6 +692,7 @@ impl<F: Firewall, H: Host> Session<F, H> {
                 Some((server, _)) => format!("{server} won't be picked when the match ends"),
                 None => "no pick is waiting".to_string(),
             })),
+            Command::ApplyPending => self.apply_pending(),
             Command::RefreshRelays => {
                 let _ = self.wake.send(Wake::Now);
                 Ok(Output::line("refreshing relays".to_string()))
@@ -597,7 +733,15 @@ impl<F: Firewall, H: Host> Session<F, H> {
             Command::SetConfig { key, value } => self.set_config(&key, &value),
             Command::ClearConfig { key } => self.clear_config(key.as_deref()),
             Command::AnalyzeLog => return self.analyze_log(),
-            Command::ShowGuide => Ok(Output::Lines(guide::lines())),
+            Command::ShowGuide => Ok(Output::Guide(guide::sections())),
+            Command::ShowSetup => return self.show_setup(),
+            Command::ShowAbout => Ok(Output::About(ABOUT)),
+            Command::ShowNotices => {
+                Ok(Output::Lines(NOTICES.lines().map(str::to_string).collect()))
+            }
+            Command::Open(target) => {
+                (self.open)(target).map(|()| Output::line("opened".to_string()))
+            }
             Command::Quit => {
                 if self.settings.clear_on_exit
                     && !self.pick.is_empty()
@@ -608,6 +752,37 @@ impl<F: Firewall, H: Host> Session<F, H> {
                 self.host.quit();
                 Ok(Output::Lines(Vec::new()))
             }
+        })
+    }
+
+    fn apply_pending(&mut self) -> Reply {
+        let Some((server, backup)) = self.pending.clone() else {
+            return Err("no pick is waiting".to_string());
+        };
+        // It stays waiting if the switch fails.
+        let result = self.apply_pick(server.clone(), backup.clone());
+        if result.is_err() {
+            self.pending = Some((server, backup));
+        }
+        result
+    }
+
+    /// Looking for Steam and the log reads the registry and Steam's files.
+    fn show_setup(&self) -> Step {
+        // The monitor looks again too, so what it says about the log is as fresh as this.
+        self.send_control(Control::Recheck);
+        let find = self.setup_found;
+        let log_path = self.settings.log_path.clone();
+        let mut setup = Setup {
+            game: self.monitor.game,
+            game_log: self.monitor.game_log,
+            exitlag: self.monitor.exitlag,
+            done: self.settings.setup_done || !self.pick.is_empty(),
+            ..Setup::default()
+        };
+        Step::slow(move || {
+            (setup.steam, setup.log_found) = find(log_path.as_deref());
+            Ok(Output::Setup(setup))
         })
     }
 
@@ -690,10 +865,11 @@ impl<F: Firewall, H: Host> Session<F, H> {
             if let Direct::Ms(ms) = direct {
                 context.direct_ms = Some(ms);
             }
-            Ok(Output::Lines(analysis::report(
-                &analysis::parse(&text),
-                &context,
-            )))
+            let parsed = analysis::parse(&text);
+            Ok(Output::Report {
+                findings: analysis::findings(&parsed, &context),
+                lines: analysis::report(&parsed, &context),
+            })
         })
     }
 
@@ -732,18 +908,33 @@ impl<F: Firewall, H: Host> Session<F, H> {
 
     fn status(&self) -> Status {
         let blocks = sdr::blocklist(&self.pops, &self.open_sites());
+        let relays = match (self.pops.is_empty(), self.offline) {
+            (true, false) => RelayList::Loading,
+            (true, true) => RelayList::Offline,
+            (false, false) => RelayList::Current,
+            (false, true) => RelayList::Stale,
+        };
+        let view = analysis::game_view(&self.monitor.table, &self.open_sites());
+        let pending = self.pending.as_ref().map(|(server, backup)| Pending {
+            server: server.clone(),
+            desc: self
+                .pops
+                .get(server)
+                .map_or_else(|| server.clone(), |pop| pop.desc.clone()),
+            backup: backup.clone(),
+        });
         Status {
             pick: self.pick.clone(),
             pick_desc: self.pops.get(&self.pick).map(|pop| pop.desc.clone()),
             backup: self.backup.clone(),
             blocked: blocks.values().map(Vec::len).sum(),
             sites_blocked: blocks.len(),
-            loaded: !self.pops.is_empty(),
-            offline: self.offline,
+            relays,
             error: self.error.clone(),
             monitor: self.monitor.clone(),
-            pending: self.pending.as_ref().map(|(server, _)| server.clone()),
-            view: analysis::game_view(&self.monitor.table, &self.open_sites()),
+            hold: monitor::hold(&self.pick, pending.is_some(), view, &self.monitor),
+            pending,
+            view,
         }
     }
 

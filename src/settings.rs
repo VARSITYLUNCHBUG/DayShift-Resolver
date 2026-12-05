@@ -29,6 +29,8 @@ struct Key {
     get: fn(&Settings) -> String,
     /// Validates and stores a trimmed value. On error nothing changes.
     set: fn(&mut Settings, &str) -> Result<(), String>,
+    /// Kept by the app for itself: saved, but not listed or put back with the rest.
+    hidden: bool,
 }
 
 const KEYS: &[Key] = &[
@@ -48,6 +50,7 @@ const KEYS: &[Key] = &[
             settings.backup = (code != "none").then_some(code);
             Ok(())
         },
+        hidden: false,
     },
     Key {
         name: "ping_every",
@@ -60,6 +63,7 @@ const KEYS: &[Key] = &[
             settings.ping_every = number("ping_every", value, "0 to 300", |n| n <= 300)?;
             Ok(())
         },
+        hidden: false,
     },
     Key {
         name: "refresh_minutes",
@@ -75,6 +79,7 @@ const KEYS: &[Key] = &[
             })?;
             Ok(())
         },
+        hidden: false,
     },
     Key {
         name: "hold_in_game",
@@ -88,6 +93,7 @@ const KEYS: &[Key] = &[
             settings.hold_in_game = toggle("hold_in_game", value)?;
             Ok(())
         },
+        hidden: false,
     },
     Key {
         name: "report_every",
@@ -102,6 +108,7 @@ const KEYS: &[Key] = &[
             })?;
             Ok(())
         },
+        hidden: false,
     },
     Key {
         name: "report_on_open",
@@ -115,6 +122,7 @@ const KEYS: &[Key] = &[
             settings.report_on_open = toggle("report_on_open", value)?;
             Ok(())
         },
+        hidden: false,
     },
     Key {
         name: "clear_on_exit",
@@ -127,6 +135,7 @@ const KEYS: &[Key] = &[
             settings.clear_on_exit = toggle("clear_on_exit", value)?;
             Ok(())
         },
+        hidden: false,
     },
     Key {
         name: "theme",
@@ -145,6 +154,7 @@ const KEYS: &[Key] = &[
             settings.theme = theme;
             Ok(())
         },
+        hidden: false,
     },
     Key {
         name: "log_path",
@@ -162,6 +172,20 @@ const KEYS: &[Key] = &[
             settings.log_path = (!path.eq_ignore_ascii_case("auto")).then(|| path.to_string());
             Ok(())
         },
+        hidden: false,
+    },
+    Key {
+        name: "setup_done",
+        title: "First run finished",
+        kind: Kind::Toggle,
+        allowed: "on or off",
+        about: "Whether the first run screen has been finished or skipped.",
+        get: |settings| on_off(settings.setup_done),
+        set: |settings, value| {
+            settings.setup_done = toggle("setup_done", value)?;
+            Ok(())
+        },
+        hidden: true,
     },
 ];
 
@@ -189,6 +213,8 @@ pub struct Settings {
     /// `None` finds Deadlock's log automatically.
     pub log_path: Option<String>,
     pub theme: String,
+    /// Whether the first run screen has been finished or skipped.
+    pub setup_done: bool,
 }
 
 impl Default for Settings {
@@ -203,6 +229,7 @@ impl Default for Settings {
             clear_on_exit: false,
             log_path: None,
             theme: "system".to_string(),
+            setup_done: false,
         }
     }
 }
@@ -251,6 +278,7 @@ impl Settings {
 
     pub fn rows(&self) -> Vec<Row> {
         KEYS.iter()
+            .filter(|key| !key.hidden)
             .map(|key| Row {
                 key: key.name,
                 title: key.title,
@@ -304,9 +332,11 @@ pub fn is_key(key: &str) -> bool {
     find(key).is_some()
 }
 
-/// Setting names and titles, for completion.
+/// The settings a user can see: names and titles.
 pub fn names() -> impl Iterator<Item = (&'static str, &'static str)> {
-    KEYS.iter().map(|key| (key.name, key.title))
+    KEYS.iter()
+        .filter(|key| !key.hidden)
+        .map(|key| (key.name, key.title))
 }
 
 /// How a setting's value is edited, if the key exists.
@@ -469,12 +499,20 @@ mod tests {
     #[test]
     fn every_key_has_a_row_with_its_explanation() {
         let rows = Settings::default().rows();
-        assert_eq!(rows.len(), KEYS.len());
+        assert_eq!(rows.len(), KEYS.iter().filter(|key| !key.hidden).count());
         for row in rows {
             assert!(!row.value.is_empty(), "{}", row.key);
             assert!(!row.about.is_empty(), "{}", row.key);
             assert!(!row.title.is_empty(), "{}", row.key);
         }
+    }
+
+    #[test]
+    fn setup_done_is_saved_but_not_listed() {
+        let settings = set("setup_done", "on").unwrap();
+        assert!(Settings::parse(&settings.to_text()).0.setup_done);
+        assert!(settings.rows().iter().all(|row| row.key != "setup_done"));
+        assert!(names().all(|(name, _)| name != "setup_done"));
     }
 
     #[test]

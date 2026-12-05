@@ -212,8 +212,56 @@ pub fn route_chip(pick: &str, monitor: &Monitor) -> Chip {
     if other { chip.tone(Tone::Warn) } else { chip }
 }
 
-/// What a switch still needs, or `None` when there's nothing to say. The game measures relays only
-/// at startup, so the pick reaches matchmaking only once a measurement has seen the block.
+/// What a switch still needs. The game measures relays only at startup, so the pick reaches
+/// matchmaking only once a measurement has seen the block.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Hold {
+    /// Nothing to say.
+    #[default]
+    Quiet,
+    /// A pick waits for the match to end.
+    Pending,
+    /// The game runs without writing its log, so a pick applies at once, even mid-match.
+    LogSilent,
+    InMatch,
+    /// There's no log to detect matches with.
+    NoLog,
+    Checking,
+    Measuring,
+    /// The game measured the pick and no blocked server.
+    Ready {
+        ms: u32,
+    },
+    /// The game measured before this pick.
+    RestartGame,
+    NextLaunch,
+}
+
+pub fn hold(pick: &str, pending: bool, view: GameView, monitor: &Monitor) -> Hold {
+    if pending {
+        Hold::Pending
+    } else if monitor.game && (!monitor.log_found || monitor.game_log == GameLog::Silent) {
+        Hold::LogSilent
+    } else if match_site(monitor).is_some() {
+        Hold::InMatch
+    } else if !monitor.log_found {
+        Hold::NoLog
+    } else if monitor.game_log == GameLog::Checking {
+        Hold::Checking
+    } else if pick.is_empty() {
+        Hold::Quiet
+    } else {
+        match view {
+            GameView::Unknown if monitor.game => Hold::Measuring,
+            GameView::Unknown => Hold::Quiet,
+            GameView::Ready { ms } => Hold::Ready { ms },
+            GameView::Stale if monitor.game => Hold::RestartGame,
+            GameView::Stale => Hold::NextLaunch,
+        }
+    }
+}
+
+/// The hold as a chip, or `None` when there's nothing to say.
 pub fn hold_chip(
     pick: &str,
     pending: Option<&str>,
@@ -221,70 +269,63 @@ pub fn hold_chip(
     monitor: &Monitor,
 ) -> Option<Chip> {
     let chip = |value: &str, tip: String| Some(Chip::new(HOLD, value, tip));
-    if let Some(pending) = pending {
-        return chip(
-            &format!("{pending} after match"),
-            format!(
-                "You picked {pending} during a match, so it waits for the match to end instead of \
-                 cutting it. 'clear pending' cancels it."
-            ),
-        )
-        .map(|chip| chip.tone(Tone::Warn));
-    }
-    if monitor.game && (!monitor.log_found || monitor.game_log == GameLog::Silent) {
-        return chip(
+    let stay_open = if monitor.exitlag {
+        "Steam and ExitLag can stay open."
+    } else {
+        "Steam can stay open."
+    };
+    match hold(pick, pending.is_some(), view, monitor) {
+        Hold::Quiet => None,
+        Hold::Pending => {
+            let pending = pending.unwrap_or_default();
+            chip(
+                &format!("{pending} after match"),
+                format!(
+                    "You picked {pending} during a match, so it waits for the match to end instead \
+                     of cutting it. 'clear pending' cancels it."
+                ),
+            )
+            .map(|chip| chip.tone(Tone::Warn))
+        }
+        Hold::LogSilent => chip(
             "No log",
             "The game isn't writing console.log, so a match can't be seen and a pick applies at \
              once, even mid-match. Add -condebug to the game's launch options (F1), then restart \
              the game."
                 .to_string(),
         )
-        .map(|chip| chip.tone(Tone::Warn));
-    }
-    if let Some(site) = match_site(monitor) {
-        return chip(
-            "In match",
-            format!(
-                "In a match on {site}. A pick that closes {site} waits for the match to end. \
-                 'set pick <server> --now' doesn't wait."
-            ),
-        )
-        .map(|chip| chip.tone(Tone::Good));
-    }
-    if !monitor.log_found {
-        return chip(
+        .map(|chip| chip.tone(Tone::Warn)),
+        Hold::InMatch => {
+            let site = match_site(monitor).unwrap_or_default();
+            chip(
+                "In match",
+                format!(
+                    "In a match on {site}. A pick that closes {site} waits for the match to end. \
+                     'set pick <server> --now' doesn't wait."
+                ),
+            )
+            .map(|chip| chip.tone(Tone::Good))
+        }
+        Hold::NoLog => chip(
             "No log",
             "Add -condebug to the game's launch options (F1). Without its log, a pick can't wait \
              for a match to end, and this can't say when the game needs a restart."
                 .to_string(),
-        );
-    }
-    if monitor.game_log == GameLog::Checking {
-        return chip(
+        ),
+        Hold::Checking => chip(
             "Checking",
             "Waiting for the game to write its log.".to_string(),
-        );
-    }
-    if pick.is_empty() {
-        return None;
-    }
-    let stay_open = if monitor.exitlag {
-        "Steam and ExitLag can stay open."
-    } else {
-        "Steam can stay open."
-    };
-    match view {
-        GameView::Unknown if monitor.game => chip(
+        ),
+        Hold::Measuring => chip(
             "Measuring",
             "Waiting for the game to measure relays.".to_string(),
         ),
-        GameView::Unknown => None,
-        GameView::Ready { ms } => chip(
+        Hold::Ready { ms } => chip(
             "Ready",
             format!("The game measured {pick} at {ms} ms and no blocked server."),
         )
         .map(|chip| chip.tone(Tone::Good)),
-        GameView::Stale if monitor.game => chip(
+        Hold::RestartGame => chip(
             "Restart game",
             format!(
                 "The game measured relays before {pick} was picked, and only measures when it \
@@ -292,7 +333,7 @@ pub fn hold_chip(
             ),
         )
         .map(|chip| chip.tone(Tone::Warn)),
-        GameView::Stale => chip(
+        Hold::NextLaunch => chip(
             "Next launch",
             format!("The game will measure {pick} when it starts."),
         ),
@@ -469,9 +510,14 @@ impl LogTail {
 
 /// What changes what the monitor does.
 pub enum Control {
-    Targets { pick: String, ips: Vec<Ipv4Addr> },
+    Targets {
+        pick: String,
+        ips: Vec<Ipv4Addr>,
+    },
     PingEvery(u32),
     LogPath(Option<String>),
+    /// Look for the log and the game now, rather than at the next turn.
+    Recheck,
 }
 
 /// Starts the monitor. `report` receives each change and returns false once the app is closing.
@@ -548,6 +594,10 @@ fn run(
             }
             Ok(Control::LogPath(path)) => {
                 log_path = path;
+                next_log = Instant::now();
+            }
+            Ok(Control::Recheck) => {
+                tail.next_search = None;
                 next_log = Instant::now();
             }
             Err(RecvTimeoutError::Timeout) => {}

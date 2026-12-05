@@ -19,6 +19,7 @@ it. Turn on `report_on_open` to start it whenever the console opens.
 | `set pick <server> [--backup <server>] [--now]` | Block every relay except this server's. Mid-match, waits for the match to end |
 | `clear pick` | Remove the block so all servers are open |
 | `clear pending` | Drop a pick that's waiting for the match to end |
+| `apply pending` | Switch to the waiting pick now, even though it cuts the match |
 | `refresh relays` | Fetch relay lists from Steam now |
 | `show routes [<server>]` | Show the interface and gateway to each relay |
 | `ping relays [<server>]` | Measure latency to each relay |
@@ -33,6 +34,11 @@ it. Turn on `report_on_open` to start it whenever the console opens.
 | `clear config [<key>]` | Put one setting, or all of them, back to the default |
 | `analyze log` | Read the game's log and report on its relay connections |
 | `show guide` | Show how to test a connection, step by step |
+| `show setup` | Show what match detection still needs |
+| `show about` | Show the version and licence |
+| `show notices` | Print the licences of the code this app is built from |
+| `open folder data` | Open the folder with the settings and log |
+| `open link <releases\|wiki>` | Open the releases page or the wiki in your browser |
 | `quit` | Close the app. Blocks stay on until reboot or the next pick |
 
 ## Prompt keys
