@@ -2,7 +2,7 @@
 
 ## Relay list
 
-Steam games that use Steam Datagram Relay (SDR) connect through Valve relays. dl-conn-rs fetches
+Steam games that use Steam Datagram Relay (SDR) connect through Valve relays. DayShift Resolver fetches
 the relay lists from Steam's `GetSDRConfig` API for CS2, Dota 2 and Deadlock, which together
 covered every distinct relay set found when sampling popular games, and merges them.
 
@@ -11,7 +11,7 @@ each new pick. Failures back off. A failed fetch or bad data never drops a relay
 
 ## Filters
 
-For every relay site except your pick (and backup, if set), dl-conn-rs adds one Windows Filtering
+For every relay site except your pick (and backup, if set), DayShift Resolver adds one Windows Filtering
 Platform (WFP) filter at the `ALE_AUTH_CONNECT_V4` layer.
 
 - **All apps and protocols.** Any traffic from this PC to a blocked relay address is refused.

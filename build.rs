@@ -24,11 +24,11 @@ fn resource_script(icon: &str) -> String {
     for (name, value) in [
         ("CompanyName", "VARSITYLUNCHBUG"),
         ("LegalCopyright", "Copyright (c) 2026 VARSITYLUNCHBUG"),
-        ("FileDescription", "dl-conn-rs Steam relay picker"),
+        ("FileDescription", "DayShift Resolver"),
         ("FileVersion", version.as_str()),
-        ("InternalName", "dl-conn-rs"),
-        ("OriginalFilename", "dl-conn-rs.exe"),
-        ("ProductName", "dl-conn-rs"),
+        ("InternalName", "DayShiftResolver"),
+        ("OriginalFilename", "DayShiftResolver.exe"),
+        ("ProductName", "DayShift Resolver"),
         ("ProductVersion", version.as_str()),
     ] {
         let _ = writeln!(script, "VALUE \"{name}\", \"{value}\"");
@@ -43,7 +43,7 @@ fn main() {
     let dir = var("CARGO_MANIFEST_DIR").unwrap();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=app.manifest");
-    println!("cargo:rerun-if-changed=assets/dl-conn-rs.ico");
+    println!("cargo:rerun-if-changed=assets/DayShiftResolver.ico");
     println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
     println!("cargo:rustc-link-arg-bins=/MANIFESTUAC:level='requireAdministrator'");
     println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{dir}/app.manifest");
@@ -52,8 +52,8 @@ fn main() {
     // The exe runs as administrator, so its DLLs load only from System32, never from beside it.
     println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
 
-    let script = Path::new(&var("OUT_DIR").unwrap()).join("dl-conn-rs.rc");
-    let icon = Path::new(&dir).join("assets").join("dl-conn-rs.ico");
+    let script = Path::new(&var("OUT_DIR").unwrap()).join("app.rc");
+    let icon = Path::new(&dir).join("assets").join("DayShiftResolver.ico");
     fs::write(&script, resource_script(&icon.display().to_string())).unwrap();
     embed_resource::compile(&script, embed_resource::NONE)
         .manifest_required()

@@ -68,7 +68,7 @@ try {
             "title: $title"
             Check 'a posted command picks a server' ($title -match 'Sterling')
             Check 'the log has the command' ((LogCount $data '> set pick iad') -eq 1)
-            SetText $hwnd 'dl-conn-rs>' 'list se'
+            SetText $hwnd 'resolver>' 'list se'
             Press $hwnd $VK_ESCAPE 300
             Check 'a posted Esc clears the line' ((PromptText $hwnd) -eq '')
             $before = LogCount $data '> '

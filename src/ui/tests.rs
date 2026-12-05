@@ -308,7 +308,7 @@ fn open_console(harness: &mut Harness<'static, App>) {
 
 fn prompt_text(harness: &Harness<'static, App>) -> String {
     harness
-        .get_by_role_and_label(egui::accesskit::Role::TextInput, "dl-conn-rs>")
+        .get_by_role_and_label(egui::accesskit::Role::TextInput, "resolver>")
         .value()
         .unwrap_or_default()
 }

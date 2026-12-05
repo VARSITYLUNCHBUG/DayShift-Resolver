@@ -1,5 +1,5 @@
 # Everything that must pass before calling a change done, without admin rights. The release build
-# goes to target\dist, so a running dl-conn-rs elsewhere can't lock it, and it fails on any machine path.
+# goes to target\dist, so a running copy elsewhere can't lock it, and it fails on any machine path.
 param([switch]$SkipBuild)
 $ErrorActionPreference = 'Stop'
 $env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"

@@ -204,7 +204,7 @@ impl Client {
         unsafe {
             let session = Handle::new(
                 WinHttpOpen(
-                    w!("dl-conn-rs"),
+                    w!("DayShiftResolver"),
                     WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                     null(),
                     null(),

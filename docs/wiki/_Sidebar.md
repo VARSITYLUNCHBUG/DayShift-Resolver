@@ -1,8 +1,8 @@
-**dl-conn-rs**
+**DayShift Resolver**
 
 - [Home](Home)
 - [Installation](Installation)
-- [Using dl-conn-rs](Using-dl-conn-rs)
+- [Using DayShift Resolver](Using-DayShift-Resolver)
 - [Testing your setup](Testing-Your-Setup)
 - [Settings](Settings)
 - [Console commands](Console-Commands)

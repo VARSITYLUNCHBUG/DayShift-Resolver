@@ -16,7 +16,7 @@ cd dl-conn-rs
 cargo build --release
 ```
 
-The exe is `target\release\dl-conn-rs.exe`. It's statically linked, so it runs on its own.
+The exe is `target\release\DayShiftResolver.exe`. It's statically linked, so it runs on its own.
 
 ## Test
 
@@ -44,10 +44,10 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1
 
 Writes to `dist`:
 
-- `dl-conn-rs.exe`, with build paths removed and Control Flow Guard on.
-- `dl-conn-rs.exe.md5` and `dl-conn-rs.exe.sha256`.
+- `DayShiftResolver.exe`, with build paths removed and Control Flow Guard on.
+- `DayShiftResolver.exe.md5` and `DayShiftResolver.exe.sha256`.
 - `LICENSE.txt` and `THIRD_PARTY_NOTICES.txt`.
-- `dl-conn-rs-<version>-source.zip`, made from the committed tree, so commit first.
+- `DayShiftResolver-<version>-source.zip`, made from the committed tree, so commit first.
 
 To sign the exe, set `DL_CONN_RS_SIGN_THUMBPRINT` to the thumbprint of a code signing certificate
 in your Windows certificate store. Never put a key or password in the repo.

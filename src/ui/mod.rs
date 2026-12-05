@@ -40,7 +40,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::w;
 
-const APP_NAME: &str = "dl-conn-rs";
+const APP_NAME: &str = "DayShift Resolver";
 const ICON: &[u8] = include_bytes!("../../assets/icon-64.rgba");
 const ICON_SIZE: u32 = 64;
 const WINDOW_SIZE: [f32; 2] = [720.0, 700.0];
@@ -53,18 +53,32 @@ const SYNCHRONIZE: u32 = 0x0010_0000;
 /// Shows an error when there may be no window to show it in.
 fn message(text: &str) {
     let text = wide(text);
-    unsafe { MessageBoxW(null_mut(), text.as_ptr(), w!("dl-conn-rs"), MB_ICONERROR) };
+    unsafe {
+        MessageBoxW(
+            null_mut(),
+            text.as_ptr(),
+            w!("DayShift Resolver"),
+            MB_ICONERROR,
+        )
+    };
 }
 
 fn warning(text: &str) {
     let text = wide(text);
-    unsafe { MessageBoxW(null_mut(), text.as_ptr(), w!("dl-conn-rs"), MB_ICONWARNING) };
+    unsafe {
+        MessageBoxW(
+            null_mut(),
+            text.as_ptr(),
+            w!("DayShift Resolver"),
+            MB_ICONWARNING,
+        )
+    };
 }
 
 /// Records a crash and says so. The block stays on, which is the safe side.
 fn install_panic_handler() {
     std::panic::set_hook(Box::new(|info| {
-        let text = format!("dl-conn-rs stopped because of an internal error: {info}");
+        let text = format!("DayShift Resolver stopped because of an internal error: {info}");
         log::emergency(&text);
         message(&format!(
             "{text}\n\nAny block already on stays on until you pick again or restart the PC. \
@@ -275,7 +289,7 @@ fn window() -> eframe::NativeOptions {
     eframe::NativeOptions {
         event_loop_builder,
         viewport: egui::ViewportBuilder::default()
-            .with_title("dl-conn-rs - loading")
+            .with_title("DayShift Resolver - loading")
             .with_inner_size(WINDOW_SIZE)
             .with_min_inner_size(MIN_SIZE)
             .with_icon(icon),
@@ -301,7 +315,7 @@ fn open_window(firewall: impl Firewall) {
     if let Err(error) = started {
         log!("window failed: {error}");
         warning(&format!(
-            "dl-conn-rs couldn't open its window: {error}\n\nIt needs DirectX 12, on Windows 10 or later. \
+            "DayShift Resolver couldn't open its window: {error}\n\nIt needs DirectX 12, on Windows 10 or later. \
              Any block already on is unchanged, and lasts until you restart the PC."
         ));
     }
@@ -327,14 +341,14 @@ pub fn run() {
     if let Some(folder) = crate::diag::data_dir() {
         log::to_file(folder.join("dl-conn-rs.log"));
     }
-    log!("dl-conn-rs {} starting", env!("CARGO_PKG_VERSION"));
+    log!("DayShift Resolver {} starting", env!("CARGO_PKG_VERSION"));
     let engine = match Engine::open() {
         Ok(engine) => engine,
         Err(error) => {
             log!("filtering platform failed: {error}");
             message(&format!(
-                "dl-conn-rs couldn't open the Windows Filtering Platform: {error}\n\nCheck that the Base \
-                 Filtering Engine service is running, then open dl-conn-rs again."
+                "DayShift Resolver couldn't open the Windows Filtering Platform: {error}\n\nCheck that the Base \
+                 Filtering Engine service is running, then open DayShift Resolver again."
             ));
             return;
         }

@@ -20,7 +20,7 @@ The game rewrites it each time it starts, so copy it first if you want to keep o
 
 ## 2. Pick your server first
 
-1. Choose your server in the dl-conn-rs dropdown.
+1. Choose your server in the DayShift Resolver dropdown.
 2. Start the game, or restart it if it's running. Steam can stay open.
 3. Check that the **Connection Hold** chip says `Ready`.
 

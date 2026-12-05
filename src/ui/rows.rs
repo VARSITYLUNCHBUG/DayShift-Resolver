@@ -134,14 +134,14 @@ pub fn build_view(servers: &[Server], status: &Status) -> View {
 
 pub fn title(status: &Status) -> String {
     if let Some(error) = &status.error {
-        return format!("dl-conn-rs - {error}");
+        return format!("DayShift Resolver - {error}");
     }
     let offline = if status.offline { " (offline)" } else { "" };
     if status.pick.is_empty() {
         if !status.loaded && !status.offline {
-            return "dl-conn-rs - loading".to_string();
+            return "DayShift Resolver - loading".to_string();
         }
-        return format!("dl-conn-rs - no block{offline}");
+        return format!("DayShift Resolver - no block{offline}");
     }
     let backup = status
         .backup
@@ -149,10 +149,10 @@ pub fn title(status: &Status) -> String {
         .map_or(String::new(), |backup| format!(" + {backup}"));
     match &status.pick_desc {
         Some(desc) => format!(
-            "dl-conn-rs - {desc}{backup} - {} blocked{offline}",
+            "DayShift Resolver - {desc}{backup} - {} blocked{offline}",
             status.blocked
         ),
-        None => format!("dl-conn-rs - {} active{offline}", status.pick),
+        None => format!("DayShift Resolver - {} active{offline}", status.pick),
     }
 }
 
@@ -302,7 +302,7 @@ mod tests {
         );
         assert_eq!(
             view.title,
-            "dl-conn-rs - Johannesburg (South Africa) - 216 blocked"
+            "DayShift Resolver - Johannesburg (South Africa) - 216 blocked"
         );
     }
 
@@ -330,7 +330,7 @@ mod tests {
         );
         assert_eq!(
             view.title,
-            "dl-conn-rs - Amsterdam (Netherlands) + jnb - 200 blocked"
+            "DayShift Resolver - Amsterdam (Netherlands) + jnb - 200 blocked"
         );
     }
 
@@ -347,7 +347,7 @@ mod tests {
             view.rows[view.selected.unwrap()].code.as_deref(),
             Some("gone")
         );
-        assert_eq!(view.title, "dl-conn-rs - gone active");
+        assert_eq!(view.title, "DayShift Resolver - gone active");
     }
 
     #[test]
@@ -381,27 +381,27 @@ mod tests {
 
     #[test]
     fn titles_cover_every_state() {
-        assert_eq!(title(&status()), "dl-conn-rs - no block");
+        assert_eq!(title(&status()), "DayShift Resolver - no block");
         assert_eq!(
             title(&Status {
                 loaded: false,
                 ..status()
             }),
-            "dl-conn-rs - loading"
+            "DayShift Resolver - loading"
         );
         assert_eq!(
             title(&Status {
                 offline: true,
                 ..status()
             }),
-            "dl-conn-rs - no block (offline)"
+            "DayShift Resolver - no block (offline)"
         );
         assert_eq!(
             title(&Status {
                 error: Some("denied".to_string()),
                 ..status()
             }),
-            "dl-conn-rs - denied"
+            "DayShift Resolver - denied"
         );
     }
 }

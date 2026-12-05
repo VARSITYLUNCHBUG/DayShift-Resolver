@@ -16,10 +16,10 @@ release has these files:
 
 | File | What it is |
 | --- | --- |
-| `dl-conn-rs.exe` | The app |
-| `dl-conn-rs.exe.md5` | MD5 hash of the exe |
-| `dl-conn-rs.exe.sha256` | SHA-256 hash of the exe |
-| `dl-conn-rs-<version>-source.zip` | Source code for this release |
+| `DayShiftResolver.exe` | The app |
+| `DayShiftResolver.exe.md5` | MD5 hash of the exe |
+| `DayShiftResolver.exe.sha256` | SHA-256 hash of the exe |
+| `DayShiftResolver-<version>-source.zip` | Source code for this release |
 | `LICENSE.txt` | The MIT licence |
 | `THIRD_PARTY_NOTICES.txt` | Licences of the Rust crates built into the exe |
 
@@ -30,8 +30,8 @@ You only need the exe and one hash file to run it.
 Open PowerShell in the download folder and run:
 
 ```
-(Get-FileHash dl-conn-rs.exe -Algorithm MD5).Hash
-Get-Content dl-conn-rs.exe.md5
+(Get-FileHash DayShiftResolver.exe -Algorithm MD5).Hash
+Get-Content DayShiftResolver.exe.md5
 ```
 
 The two values must match, ignoring case. If they don't, delete the exe and download it again.
@@ -39,15 +39,15 @@ The two values must match, ignoring case. If they don't, delete the exe and down
 MD5 catches a damaged or incomplete download. For a stronger check, compare SHA-256 the same way:
 
 ```
-(Get-FileHash dl-conn-rs.exe -Algorithm SHA256).Hash
-Get-Content dl-conn-rs.exe.sha256
+(Get-FileHash DayShiftResolver.exe -Algorithm SHA256).Hash
+Get-Content DayShiftResolver.exe.sha256
 ```
 
-Without PowerShell, `certutil -hashfile dl-conn-rs.exe MD5` in Command Prompt gives the same value.
+Without PowerShell, `certutil -hashfile DayShiftResolver.exe MD5` in Command Prompt gives the same value.
 
 ## Run
 
-There is no installer. Put `dl-conn-rs.exe` in any folder you like and double-click it. Accept the
+There is no installer. Put `DayShiftResolver.exe` in any folder you like and double-click it. Accept the
 admin prompt.
 
 The exe is not code signed, so Windows may say "Unknown publisher", or SmartScreen may stop it
@@ -65,9 +65,10 @@ carry over.
 
 1. Choose **No block** in the dropdown, or restart the PC later to clear any block.
 2. Delete the exe.
-3. Delete `%LOCALAPPDATA%\dl-conn-rs`, which holds `settings.ini` and `dl-conn-rs.log`.
+3. Delete `%LOCALAPPDATA%\dl-conn-rs`, which holds `settings.ini` and `dl-conn-rs.log`. The folder
+   keeps the app's earlier name.
 
-dl-conn-rs writes nothing else: no registry keys, no services and no saved firewall rules.
+DayShift Resolver writes nothing else: no registry keys, no services and no saved firewall rules.
 
 If you run the app as a standard user by entering an administrator's password, the folder is in
 that administrator's profile instead.

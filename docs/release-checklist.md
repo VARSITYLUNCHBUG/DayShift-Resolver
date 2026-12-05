@@ -7,7 +7,7 @@ down what you ran it on.
 
 - [ ] `scripts/check.ps1` passes.
 - [ ] `scripts/release.ps1` builds, and reports no machine paths.
-- [ ] `dist\dl-conn-rs.exe` shows the right version and icon under Properties.
+- [ ] `dist\DayShiftResolver.exe` shows the right version and icon under Properties.
 - [ ] Signed, or you've accepted that users will see "Unknown publisher" and SmartScreen warnings.
 - [ ] `dist` holds `THIRD_PARTY_NOTICES.txt`, `LICENSE.txt`, the `.md5` and `.sha256` files and the
       source zip, and all of them are attached to the GitHub release.

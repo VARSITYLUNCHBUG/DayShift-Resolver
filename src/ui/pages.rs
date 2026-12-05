@@ -18,7 +18,7 @@ use std::collections::{HashMap, VecDeque};
 
 const MONO: f32 = 13.0;
 const LABEL_WIDTH: f32 = 210.0;
-const PROMPT: &str = "dl-conn-rs>";
+const PROMPT: &str = "resolver>";
 /// How much history the console page keeps on screen.
 const CONSOLE_LINES: usize = 20_000;
 
@@ -545,7 +545,7 @@ mod tests {
         assert_eq!(classify("FINDINGS"), LineKind::Heading);
         assert_eq!(classify("PING TABLE AT 18:46:31"), LineKind::Heading);
         assert_eq!(classify("STEP 1: TURN ON LOGGING"), LineKind::Heading);
-        assert_eq!(classify("dl-conn-rs log report"), LineKind::Plain);
+        assert_eq!(classify("DayShift Resolver log report"), LineKind::Plain);
         assert_eq!(classify("Direct"), LineKind::Plain);
         assert_eq!(classify("  F1    This help"), LineKind::Plain);
         assert_eq!(

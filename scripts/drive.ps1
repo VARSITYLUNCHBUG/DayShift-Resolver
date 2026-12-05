@@ -52,7 +52,7 @@ function SetText($hwnd, $name, $text, $settleMs = 150) {
 
 # Runs a command through the in-app console, which must already be open.
 function RunCommand($hwnd, $line, $settleMs = 400) {
-    SetText $hwnd 'dl-conn-rs>' $line
+    SetText $hwnd 'resolver>' $line
     Press $hwnd $VK_RETURN $settleMs
 }
 
@@ -122,7 +122,7 @@ function UiNames($hwnd) {
 }
 
 function PromptText($hwnd) {
-    $element = UiFindEdit $hwnd 'dl-conn-rs>'
+    $element = UiFindEdit $hwnd 'resolver>'
     $value = $element.GetCurrentPropertyValue([Windows.Automation.ValuePattern]::ValueProperty)
     # An empty box reports no value at all rather than an empty string.
     if ($value -is [string]) { $value } else { '' }

@@ -1,10 +1,10 @@
-# dl-conn-rs
+# DayShift Resolver
 
 Pick one Steam relay server and block all the others, so your game can only connect through the
 server you chose. The block lasts until you pick again or restart the PC. Works with or without
 ExitLag.
 
-dl-conn-rs chooses which relays the game can reach. It does not make any route faster.
+DayShift Resolver chooses which relays the game can reach. It does not make any route faster.
 
 Full documentation is in the [wiki](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki).
 
@@ -19,12 +19,12 @@ Windows 7, 8.1 and Windows on ARM are not supported.
 ## Download and verify
 
 1. Open the [latest release](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/releases/latest).
-2. Download `dl-conn-rs.exe` and `dl-conn-rs.exe.md5`.
+2. Download `DayShiftResolver.exe` and `DayShiftResolver.exe.md5`.
 3. Check the file matches. In PowerShell, in the download folder:
 
    ```
-   (Get-FileHash dl-conn-rs.exe -Algorithm MD5).Hash
-   Get-Content dl-conn-rs.exe.md5
+   (Get-FileHash DayShiftResolver.exe -Algorithm MD5).Hash
+   Get-Content DayShiftResolver.exe.md5
    ```
 
    The two values must match, ignoring case. A `.sha256` file is also provided for a stronger check.
@@ -36,7 +36,7 @@ The exe is not code signed, so Windows may show "Unknown publisher" or a SmartSc
 
 ## Quick start
 
-1. Run `dl-conn-rs.exe` and accept the admin prompt.
+1. Run `DayShiftResolver.exe` and accept the admin prompt.
 2. Choose a server from the dropdown. Type to search by city, code or region, then press Enter.
 3. Start the game. If it's already running, the **Connection Hold** chip under the dropdown says
    whether it needs a restart.
@@ -114,7 +114,7 @@ the PC to clear any block.
 
 ## How it works
 
-dl-conn-rs fetches Steam's relay lists, then adds one Windows Filtering Platform (WFP) filter for
+DayShift Resolver fetches Steam's relay lists, then adds one Windows Filtering Platform (WFP) filter for
 each relay site except your pick. Filters are checked once per connection, not per packet, and are
 not persistent, so Windows drops them at restart. A failed fetch or bad data never lifts a block.
 See [How blocking works](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki/How-Blocking-Works).
@@ -129,7 +129,7 @@ cd dl-conn-rs
 cargo build --release
 ```
 
-The exe is `target\release\dl-conn-rs.exe`. Run the tests with `cargo test`. See
+The exe is `target\release\DayShiftResolver.exe`. Run the tests with `cargo test`. See
 [Building from source](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki/Building-from-Source)
 for the release build, checks and live tests.
 

@@ -1,6 +1,6 @@
-# dl-conn-rs
+# DayShift Resolver
 
-dl-conn-rs lets you pick one Steam relay server and blocks all the others, so your game can only
+DayShift Resolver lets you pick one Steam relay server and blocks all the others, so your game can only
 connect through the server you chose. The block lasts until you pick again or restart the PC. It
 works with or without ExitLag.
 
@@ -10,7 +10,7 @@ lowers ping beyond choosing a route.
 ## Start here
 
 1. [Installation](Installation): download, verify the hash, run.
-2. [Using dl-conn-rs](Using-dl-conn-rs): pick a server, keys, counters, backup relay.
+2. [Using DayShift Resolver](Using-DayShift-Resolver): pick a server, keys, counters, backup relay.
 3. [Testing your setup](Testing-Your-Setup): prove the block works in a custom game.
 
 ## Reference

@@ -1,6 +1,6 @@
 [package]
 name = "dl-conn-rs"
-version = "0.2.1"
+version = "1.0.0"
 edition = "2024"
 publish = false
 license = "MIT"
@@ -10,7 +10,7 @@ repository = "https://github.com/VARSITYLUNCHBUG/dl-conn-rs"
 
 # The bin carries the admin manifest, so it must not be run as a test harness.
 [[bin]]
-name = "dl-conn-rs"
+name = "DayShiftResolver"
 path = "src/main.rs"
 test = false
 

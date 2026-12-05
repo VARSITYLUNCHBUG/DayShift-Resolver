@@ -1,13 +1,13 @@
-# Using dl-conn-rs
+# Using DayShift Resolver
 
 ## Pick a server
 
-1. Open dl-conn-rs.
+1. Open DayShift Resolver.
 2. Click the dropdown. Sites are grouped by region. Type to narrow the list by city, code or
    region, then press Enter, or click a site. Esc cancels the search.
 3. Start the game. If it's already running, check the **Connection Hold** chip under the dropdown.
 
-The title bar shows what's active, for example `dl-conn-rs - Frankfurt (Germany) - 210 blocked`.
+The title bar shows what's active, for example `DayShift Resolver - Frankfurt (Germany) - 210 blocked`.
 
 ## Switch servers
 

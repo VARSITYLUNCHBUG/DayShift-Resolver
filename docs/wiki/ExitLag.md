@@ -1,15 +1,15 @@
 # ExitLag
 
-You don't need ExitLag to use dl-conn-rs. If you use it, the two work together.
+You don't need ExitLag to use DayShift Resolver. If you use it, the two work together.
 
 ## Choose the same server in both
 
-Pick the same server in dl-conn-rs as the one ExitLag routes to. A block can't change where ExitLag
-routes, and ExitLag's route choice is separate from dl-conn-rs.
+Pick the same server in DayShift Resolver as the one ExitLag routes to. A block can't change where ExitLag
+routes, and ExitLag's route choice is separate from DayShift Resolver.
 
 ## Blocks still apply
 
-ExitLag tunnels boosted traffic through its own nodes. dl-conn-rs only matches Valve relay
+ExitLag tunnels boosted traffic through its own nodes. DayShift Resolver only matches Valve relay
 addresses, so ExitLag's traffic to its own servers isn't touched.
 
 In a live Deadlock session routed through ExitLag, the game's traffic left the PC only as tunnels to

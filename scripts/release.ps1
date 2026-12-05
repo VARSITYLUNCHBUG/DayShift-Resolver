@@ -42,7 +42,7 @@ $env:RUSTFLAGS = @(
 ) -join ' '
 cargo build --release --locked --target-dir target\dist
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-$exe = Join-Path $root 'target\dist\release\dl-conn-rs.exe'
+$exe = Join-Path $root 'target\dist\release\DayShiftResolver.exe'
 
 # Anything that identifies this PC or its user mustn't be in something given to others.
 $text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($exe))
@@ -62,9 +62,9 @@ if ($BuildOnly) { exit 0 }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 # Only this script's own files are removed, so an old release can't be uploaded with a new one.
 Get-ChildItem $OutDir -File | Where-Object {
-    $_.Name -match '^(dl-conn-rs(\.exe(\.md5|\.sha256)?|-[\d.]+-source\.zip)|THIRD_PARTY_NOTICES\.txt|LICENSE\.txt)$'
+    $_.Name -match '^((dl-conn-rs|DayShiftResolver)(\.exe(\.md5|\.sha256)?|-[\d.]+-source\.zip)|THIRD_PARTY_NOTICES\.txt|LICENSE\.txt)$'
 } | Remove-Item -Force
-$out = Join-Path $OutDir 'dl-conn-rs.exe'
+$out = Join-Path $OutDir 'DayShiftResolver.exe'
 Copy-Item $exe $out -Force
 Copy-Item $committed (Join-Path $OutDir 'THIRD_PARTY_NOTICES.txt') -Force
 
@@ -79,14 +79,14 @@ if ($env:DL_CONN_RS_SIGN_THUMBPRINT) {
 }
 foreach ($algorithm in 'MD5', 'SHA256') {
     $hash = (Get-FileHash $out -Algorithm $algorithm).Hash.ToLower()
-    Set-Content (Join-Path $OutDir "dl-conn-rs.exe.$($algorithm.ToLower())") "$hash  dl-conn-rs.exe" -Encoding ASCII
+    Set-Content (Join-Path $OutDir "DayShiftResolver.exe.$($algorithm.ToLower())") "$hash  DayShiftResolver.exe" -Encoding ASCII
     Write-Output "${algorithm}: $hash"
 }
 
 Copy-Item (Join-Path $root 'LICENSE') (Join-Path $OutDir 'LICENSE.txt') -Force
 $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
 $version = $metadata.packages[0].version
-$source = Join-Path $OutDir "dl-conn-rs-$version-source.zip"
-git archive --format=zip --prefix="dl-conn-rs-$version/" -o $source HEAD
+$source = Join-Path $OutDir "DayShiftResolver-$version-source.zip"
+git archive --format=zip --prefix="DayShiftResolver-$version/" -o $source HEAD
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Output "Source: $source"

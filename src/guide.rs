@@ -1,17 +1,18 @@
 //! The text behind the F1 window and `show guide`. Only states what's been verified, and says so
 //! where something hasn't been.
 
-const GUIDE: &str = r"dl-conn-rs help
+const GUIDE: &str = r"DayShift Resolver help
 
 Test your connection in a custom game before you trust it in a real match.
 Work through the steps in order.
 
 
-WHAT DL-CONN-RS DOES
+WHAT DAYSHIFT RESOLVER DOES
 
-dl-conn-rs blocks every Steam relay except the server you pick, until you pick
-again or restart the PC. It chooses which relays the game can reach. It does not
-make any route faster, and no setting lowers ping beyond choosing a route.
+DayShift Resolver blocks every Steam relay except the server you pick, until
+you pick again or restart the PC. It chooses which relays the game can reach.
+It does not make any route faster, and no setting lowers ping beyond choosing
+a route.
 
 A strict pick also removes the backup relay the game normally keeps. To keep a
 failover route, set a default backup in F2.
@@ -40,8 +41,8 @@ keep one. To read a different game's log, set its path in F2.
 
 STEP 2: PICK YOUR SERVER
 
-  1. Choose your server in the dl-conn-rs dropdown. Type to search by city, code
-     or region.
+  1. Choose your server in the DayShift Resolver dropdown. Type to search by
+     city, code or region.
   2. Start the game. If it's already running, look at Connection Hold under
      the dropdown. Restart game means restart only the game. Steam can stay
      open.
@@ -149,10 +150,10 @@ Connection Hold
 
 IF YOU USE EXITLAG
 
-You don't need ExitLag to use dl-conn-rs. If you do use it:
+You don't need ExitLag to use DayShift Resolver. If you do use it:
 
-  1. Choose the same server in ExitLag as in dl-conn-rs. A block can't change
-     where ExitLag routes.
+  1. Choose the same server in ExitLag as in DayShift Resolver. A block can't
+     change where ExitLag routes.
   2. The Game chip is labelled ExitLag while ExitLag is running. A running
      ExitLag doesn't prove that the game was boosted at that moment.
   3. Direct doesn't go through ExitLag, so the two can differ a lot.

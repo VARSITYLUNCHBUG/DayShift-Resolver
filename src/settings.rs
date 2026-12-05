@@ -54,7 +54,7 @@ const KEYS: &[Key] = &[
         title: "Direct ping interval (s)",
         kind: Kind::Number,
         allowed: "0 to 300",
-        about: "How often dl-conn-rs pings the pick for the Direct counter. 0 stops all ping traffic.",
+        about: "How often DayShift Resolver pings the pick for the Direct counter. 0 stops all ping traffic.",
         get: |settings| settings.ping_every.to_string(),
         set: |settings, value| {
             settings.ping_every = number("ping_every", value, "0 to 300", |n| n <= 300)?;
@@ -67,7 +67,7 @@ const KEYS: &[Key] = &[
         kind: Kind::Number,
         allowed: "0, or 5 to 1440",
         about: "How often the relay list is fetched from Steam. 0 is manual, which also stops \
-                dl-conn-rs repairing removed filters on its own.",
+                DayShift Resolver repairing removed filters on its own.",
         get: |settings| settings.refresh_minutes.to_string(),
         set: |settings, value| {
             settings.refresh_minutes = number("refresh_minutes", value, "0, or 5 to 1440", |n| {
@@ -121,7 +121,7 @@ const KEYS: &[Key] = &[
         title: "Remove block on exit",
         kind: Kind::Toggle,
         allowed: "on or off",
-        about: "Removes the block when dl-conn-rs closes. Off leaves it on until reboot or the next pick.",
+        about: "Removes the block when DayShift Resolver closes. Off leaves it on until reboot or the next pick.",
         get: |settings| on_off(settings.clear_on_exit),
         set: |settings, value| {
             settings.clear_on_exit = toggle("clear_on_exit", value)?;
@@ -283,7 +283,8 @@ impl Settings {
     }
 
     pub fn to_text(&self) -> String {
-        let mut text = String::from("; dl-conn-rs settings. Change these in the app with F2.\r\n");
+        let mut text =
+            String::from("; DayShift Resolver settings. Change these in the app with F2.\r\n");
         for key in KEYS {
             let _ = write!(text, "{}={}\r\n", key.name, (key.get)(self));
         }

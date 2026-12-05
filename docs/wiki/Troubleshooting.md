@@ -47,7 +47,7 @@ Choose **No block**, or restart the PC. Filters never survive a restart.
 
 **Can I see the filters?**
 From an admin Command Prompt, run `netsh wfp show state file=wfp.xml` and search `wfp.xml` for
-`dl-conn-rs`.
+`dl-conn-rs`, the name the filters carry.
 
 **Where are the settings and log?**
 `%LOCALAPPDATA%\dl-conn-rs`. The log is capped at 1 MB.

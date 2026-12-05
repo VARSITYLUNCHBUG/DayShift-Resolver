@@ -1,49 +1,66 @@
-// Draws the app icon and writes assets/dl-conn-rs.ico (for the exe) and assets/icon-64.rgba (for the
+// Draws the app icon and writes assets/DayShiftResolver.ico (for the exe) and assets/icon-64.rgba (for the
 // window). Run from the repo root with node when the design changes. The results are checked in, so
 // a normal build doesn't need this.
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 
-const BACKGROUND = [28, 100, 216];
-const MARK = [255, 255, 255];
+// The DayShift mark, in the 48 unit square it was designed on: three painted stripes on a dark tile.
+const GROUND = [17, 16, 25];
+const LINE = [50, 46, 68];
+const BRAND = [255, 141, 195];
+const TEXT = [243, 239, 230];
 const SAMPLES = 4;
+const RADIUS = 12;
+const STRIPES = [
+  { left: 8, color: BRAND },
+  { left: 20, color: TEXT },
+  { left: 32, color: BRAND },
+];
+const WIDTH = 8;
+const TOP = 11;
+const HEIGHT = 26;
+// How far each stripe's top leans right and its bottom left.
+const LEAN = 0.1247 * HEIGHT;
 
-// Coverage of the design at a point, in a unit square: a dot sending two arcs up and to the right,
-// on a rounded square.
-function shape(x, y) {
-  const corner = 0.2;
-  const dx = Math.max(Math.abs(x - 0.5) - (0.5 - corner), 0);
-  const dy = Math.max(Math.abs(y - 0.5) - (0.5 - corner), 0);
-  if (dx * dx + dy * dy > corner * corner) return 'empty';
-  const cx = 0.3;
-  const cy = 0.7;
-  const distance = Math.hypot(x - cx, y - cy);
-  if (distance < 0.085) return 'mark';
-  if (x >= cx && y <= cy) {
-    if (distance > 0.24 && distance < 0.33) return 'mark';
-    if (distance > 0.44 && distance < 0.53) return 'mark';
+function inTile(u, v, inset) {
+  const radius = RADIUS - inset;
+  const dx = Math.max(Math.abs(u - 24) - (24 - RADIUS), 0);
+  const dy = Math.max(Math.abs(v - 24) - (24 - RADIUS), 0);
+  return Math.abs(u - 24) <= 24 - inset && Math.abs(v - 24) <= 24 - inset && Math.hypot(dx, dy) <= radius;
+}
+
+// The colour at a point, or null outside the tile. The border stays at least a pixel wide.
+function shade(u, v, size) {
+  if (!inTile(u, v, 0)) return null;
+  if (!inTile(u, v, Math.max(1, 48 / size))) return LINE;
+  if (v >= TOP && v <= TOP + HEIGHT) {
+    const shift = LEAN * (1 - (2 * (v - TOP)) / HEIGHT);
+    const stripe = STRIPES.find(({ left }) => u >= left + shift && u <= left + shift + WIDTH);
+    if (stripe) return stripe.color;
   }
-  return 'fill';
+  return GROUND;
 }
 
 function draw(size) {
   const pixels = Buffer.alloc(size * size * 4);
   for (let row = 0; row < size; row++) {
     for (let column = 0; column < size; column++) {
-      let fill = 0;
-      let mark = 0;
+      const sum = [0, 0, 0];
+      let covered = 0;
       for (let a = 0; a < SAMPLES; a++) {
         for (let b = 0; b < SAMPLES; b++) {
-          const kind = shape((column + (a + 0.5) / SAMPLES) / size, (row + (b + 0.5) / SAMPLES) / size);
-          if (kind === 'fill') fill++;
-          if (kind === 'mark') mark++;
+          const u = ((column + (a + 0.5) / SAMPLES) / size) * 48;
+          const v = ((row + (b + 0.5) / SAMPLES) / size) * 48;
+          const color = shade(u, v, size);
+          if (!color) continue;
+          covered++;
+          for (let channel = 0; channel < 3; channel++) sum[channel] += color[channel];
         }
       }
-      const covered = fill + mark;
       const at = (row * size + column) * 4;
       for (let channel = 0; channel < 3; channel++) {
-        pixels[at + channel] = covered ? Math.round((BACKGROUND[channel] * fill + MARK[channel] * mark) / covered) : 0;
+        pixels[at + channel] = covered ? Math.round(sum[channel] / covered) : 0;
       }
       pixels[at + 3] = Math.round((255 * covered) / (SAMPLES * SAMPLES));
     }
@@ -109,5 +126,5 @@ sizes.forEach((size, index) => {
 
 const assets = path.join(__dirname, '..', 'assets');
 fs.mkdirSync(assets, { recursive: true });
-fs.writeFileSync(path.join(assets, 'dl-conn-rs.ico'), Buffer.concat([directory, ...images]));
+fs.writeFileSync(path.join(assets, 'DayShiftResolver.ico'), Buffer.concat([directory, ...images]));
 fs.writeFileSync(path.join(assets, 'icon-64.rgba'), draw(64));
