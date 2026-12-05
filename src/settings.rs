@@ -18,12 +18,17 @@ pub enum Kind {
     Theme,
 }
 
+/// Everything about one setting. Adding one means a field, its default and a row here.
 struct Key {
     name: &'static str,
     title: &'static str,
     kind: Kind,
     allowed: &'static str,
     about: &'static str,
+    /// The current value, in the form `set` accepts.
+    get: fn(&Settings) -> String,
+    /// Validates and stores a trimmed value. On error nothing changes.
+    set: fn(&mut Settings, &str) -> Result<(), String>,
 }
 
 const KEYS: &[Key] = &[
@@ -34,6 +39,15 @@ const KEYS: &[Key] = &[
         allowed: "none or a server code",
         about: "Keeps a second site open from the next pick on, so the game can have a failover \
                 relay. none means one relay with no failover.",
+        get: |settings| or_word(settings.backup.as_ref(), "none"),
+        set: |settings, value| {
+            let code = value.to_lowercase();
+            if code.is_empty() || code.contains(char::is_whitespace) {
+                return Err(format!("backup must be none or a server, not '{value}'"));
+            }
+            settings.backup = (code != "none").then_some(code);
+            Ok(())
+        },
     },
     Key {
         name: "ping_every",
@@ -41,6 +55,11 @@ const KEYS: &[Key] = &[
         kind: Kind::Number,
         allowed: "0 to 300",
         about: "How often dl-conn-rs pings the pick for the Direct counter. 0 stops all ping traffic.",
+        get: |settings| settings.ping_every.to_string(),
+        set: |settings, value| {
+            settings.ping_every = number("ping_every", value, "0 to 300", |n| n <= 300)?;
+            Ok(())
+        },
     },
     Key {
         name: "refresh_minutes",
@@ -49,6 +68,13 @@ const KEYS: &[Key] = &[
         allowed: "0, or 5 to 1440",
         about: "How often the relay list is fetched from Steam. 0 is manual, which also stops \
                 dl-conn-rs repairing removed filters on its own.",
+        get: |settings| settings.refresh_minutes.to_string(),
+        set: |settings, value| {
+            settings.refresh_minutes = number("refresh_minutes", value, "0, or 5 to 1440", |n| {
+                n == 0 || (5..=1440).contains(&n)
+            })?;
+            Ok(())
+        },
     },
     Key {
         name: "hold_in_game",
@@ -57,6 +83,11 @@ const KEYS: &[Key] = &[
         allowed: "on or off",
         about: "Delays background filter rewrites while a game runs, because each one makes \
                 Windows re-check live connections. New relays stay unblocked until the game closes.",
+        get: |settings| on_off(settings.hold_in_game),
+        set: |settings, value| {
+            settings.hold_in_game = toggle("hold_in_game", value)?;
+            Ok(())
+        },
     },
     Key {
         name: "report_every",
@@ -64,6 +95,13 @@ const KEYS: &[Key] = &[
         kind: Kind::Number,
         allowed: "1 to 3600",
         about: "How often the console report repeats while it's running.",
+        get: |settings| settings.report_every.to_string(),
+        set: |settings, value| {
+            settings.report_every = number("report_every", value, "1 to 3600", |n| {
+                (1..=3600).contains(&n)
+            })?;
+            Ok(())
+        },
     },
     Key {
         name: "report_on_open",
@@ -72,6 +110,11 @@ const KEYS: &[Key] = &[
         allowed: "on or off",
         about: "Starts the report and the blocked traffic watcher when the console opens. Off \
                 keeps the console quiet until you run start report.",
+        get: |settings| on_off(settings.report_on_open),
+        set: |settings, value| {
+            settings.report_on_open = toggle("report_on_open", value)?;
+            Ok(())
+        },
     },
     Key {
         name: "clear_on_exit",
@@ -79,6 +122,11 @@ const KEYS: &[Key] = &[
         kind: Kind::Toggle,
         allowed: "on or off",
         about: "Removes the block when dl-conn-rs closes. Off leaves it on until reboot or the next pick.",
+        get: |settings| on_off(settings.clear_on_exit),
+        set: |settings, value| {
+            settings.clear_on_exit = toggle("clear_on_exit", value)?;
+            Ok(())
+        },
     },
     Key {
         name: "theme",
@@ -86,6 +134,17 @@ const KEYS: &[Key] = &[
         kind: Kind::Theme,
         allowed: "dark, light or system",
         about: "How the window looks. Dark is Dracula, Light is Catppuccin Latte, and System follows Windows.",
+        get: |settings| settings.theme.clone(),
+        set: |settings, value| {
+            let theme = value.to_lowercase();
+            if !["system", "light", "dark"].contains(&theme.as_str()) {
+                return Err(format!(
+                    "theme must be dark, light or system, not '{value}'"
+                ));
+            }
+            settings.theme = theme;
+            Ok(())
+        },
     },
     Key {
         name: "log_path",
@@ -94,6 +153,15 @@ const KEYS: &[Key] = &[
         allowed: "auto or a file path",
         about: "The console.log for the report and the route counter. auto finds Deadlock's log. \
                 Set a path to read another game's log.",
+        get: |settings| or_word(settings.log_path.as_ref(), "auto"),
+        set: |settings, value| {
+            let path = value.trim_matches('"');
+            if path.is_empty() {
+                return Err("log_path must be auto or a file path".to_string());
+            }
+            settings.log_path = (!path.eq_ignore_ascii_case("auto")).then(|| path.to_string());
+            Ok(())
+        },
     },
 ];
 
@@ -131,7 +199,7 @@ impl Default for Settings {
             refresh_minutes: 5,
             hold_in_game: false,
             report_every: 5,
-            report_on_open: true,
+            report_on_open: false,
             clear_on_exit: false,
             log_path: None,
             theme: "system".to_string(),
@@ -141,6 +209,10 @@ impl Default for Settings {
 
 fn on_off(value: bool) -> String {
     if value { "on" } else { "off" }.to_string()
+}
+
+fn or_word(value: Option<&String>, word: &str) -> String {
+    value.cloned().unwrap_or_else(|| word.to_string())
 }
 
 fn toggle(key: &str, value: &str) -> Result<bool, String> {
@@ -165,72 +237,15 @@ fn number(
 }
 
 impl Settings {
-    /// A setting's current value, in the form `set` accepts.
-    fn value(&self, key: &str) -> String {
-        match key {
-            "backup" => self.backup.clone().unwrap_or_else(|| "none".to_string()),
-            "ping_every" => self.ping_every.to_string(),
-            "refresh_minutes" => self.refresh_minutes.to_string(),
-            "hold_in_game" => on_off(self.hold_in_game),
-            "report_every" => self.report_every.to_string(),
-            "report_on_open" => on_off(self.report_on_open),
-            "clear_on_exit" => on_off(self.clear_on_exit),
-            "log_path" => self.log_path.clone().unwrap_or_else(|| "auto".to_string()),
-            "theme" => self.theme.clone(),
-            _ => String::new(),
-        }
-    }
-
     /// Validates and stores one value. On error nothing changes. Whether a backup names a real
     /// server depends on the relay list, so the session checks that.
     pub fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
-        let value = value.trim();
-        match key {
-            "backup" => {
-                let code = value.to_lowercase();
-                if code.is_empty() || code.contains(char::is_whitespace) {
-                    return Err(format!("backup must be none or a server, not '{value}'"));
-                }
-                self.backup = (code != "none").then_some(code);
-            }
-            "ping_every" => {
-                self.ping_every = number(key, value, "0 to 300", |n| n <= 300)?;
-            }
-            "refresh_minutes" => {
-                self.refresh_minutes = number(key, value, "0, or 5 to 1440", |n| {
-                    n == 0 || (5..=1440).contains(&n)
-                })?;
-            }
-            "hold_in_game" => self.hold_in_game = toggle(key, value)?,
-            "report_every" => {
-                self.report_every = number(key, value, "1 to 3600", |n| (1..=3600).contains(&n))?;
-            }
-            "report_on_open" => self.report_on_open = toggle(key, value)?,
-            "clear_on_exit" => self.clear_on_exit = toggle(key, value)?,
-            "theme" => {
-                let theme = value.to_lowercase();
-                if !["system", "light", "dark"].contains(&theme.as_str()) {
-                    return Err(format!(
-                        "theme must be dark, light or system, not '{value}'"
-                    ));
-                }
-                self.theme = theme;
-            }
-            "log_path" => {
-                let path = value.trim_matches('"');
-                if path.is_empty() {
-                    return Err("log_path must be auto or a file path".to_string());
-                }
-                self.log_path = (!path.eq_ignore_ascii_case("auto")).then(|| path.to_string());
-            }
-            _ => return Err(unknown(key)),
-        }
-        Ok(())
+        (find(key).ok_or_else(|| unknown(key))?.set)(self, value.trim())
     }
 
     /// Puts one setting back to its default.
     pub fn reset(&mut self, key: &str) -> Result<(), String> {
-        let default = Self::default().value(key);
+        let default = (find(key).ok_or_else(|| unknown(key))?.get)(&Self::default());
         self.set(key, &default)
     }
 
@@ -240,7 +255,7 @@ impl Settings {
                 key: key.name,
                 title: key.title,
                 kind: key.kind,
-                value: self.value(key.name),
+                value: (key.get)(self),
                 allowed: key.allowed,
                 about: key.about,
             })
@@ -270,7 +285,7 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let mut text = String::from("; dl-conn-rs settings. Change these in the app with F2.\r\n");
         for key in KEYS {
-            let _ = write!(text, "{}={}\r\n", key.name, self.value(key.name));
+            let _ = write!(text, "{}={}\r\n", key.name, (key.get)(self));
         }
         text
     }
@@ -280,8 +295,12 @@ fn unknown(key: &str) -> String {
     format!("unknown setting '{key}'. Try 'show config'")
 }
 
+fn find(key: &str) -> Option<&'static Key> {
+    KEYS.iter().find(|known| known.name == key)
+}
+
 pub fn is_key(key: &str) -> bool {
-    KEYS.iter().any(|known| known.name == key)
+    find(key).is_some()
 }
 
 /// Setting names and titles, for completion.
@@ -291,9 +310,7 @@ pub fn names() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 /// How a setting's value is edited, if the key exists.
 pub fn kind(key: &str) -> Option<Kind> {
-    KEYS.iter()
-        .find(|known| known.name == key)
-        .map(|known| known.kind)
+    find(key).map(|known| known.kind)
 }
 
 /// Where settings are kept. `None` if Windows doesn't say, and then they last only this session.
@@ -345,7 +362,7 @@ mod tests {
         assert_eq!(settings.backup, None);
         assert_eq!(settings.refresh_minutes, 5);
         assert_eq!(settings.report_every, 5);
-        assert!(settings.report_on_open);
+        assert!(!settings.report_on_open);
         assert!(!settings.clear_on_exit);
         assert!(!settings.hold_in_game);
     }
@@ -420,7 +437,7 @@ mod tests {
         settings.set("ping_every", "30").unwrap();
         settings.set("refresh_minutes", "0").unwrap();
         settings.set("hold_in_game", "on").unwrap();
-        settings.set("report_on_open", "off").unwrap();
+        settings.set("report_on_open", "on").unwrap();
         settings.set("clear_on_exit", "on").unwrap();
         settings.set("log_path", r"D:\a b\console.log").unwrap();
         settings.set("theme", "dark").unwrap();

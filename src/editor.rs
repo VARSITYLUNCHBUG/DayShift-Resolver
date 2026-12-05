@@ -17,7 +17,6 @@ pub enum Key {
 #[derive(Debug, PartialEq)]
 pub enum Action {
     None,
-    Redraw,
     Submit(String),
     ShowCandidates(Vec<Candidate>),
 }
@@ -70,7 +69,7 @@ impl Editor {
             Key::Cancel => {
                 self.set_line(String::new());
                 self.browsing = None;
-                Action::Redraw
+                Action::None
             }
         }
     }
@@ -85,7 +84,7 @@ impl Editor {
                 let tail_has_space = self.line[self.cursor..].starts_with(' ');
                 let spacer = if tail_has_space { "" } else { " " };
                 self.replace(completion.start, &format!("{}{spacer}", only.text));
-                Action::Redraw
+                Action::None
             }
             many => {
                 let word = self.line[completion.start..self.cursor].to_lowercase();
@@ -93,7 +92,7 @@ impl Editor {
                 if common.len() > word.len() && common.starts_with(&word) {
                     self.replace(completion.start, &common);
                     self.tab_pending = true;
-                    Action::Redraw
+                    Action::None
                 } else if wants_list {
                     Action::ShowCandidates(completion.candidates)
                 } else {
@@ -133,7 +132,7 @@ impl Editor {
             .map_or_else(|| self.line.clone(), |(_, draft)| draft);
         self.set_line(self.history[index].clone());
         self.browsing = Some((index, draft));
-        Action::Redraw
+        Action::None
     }
 
     fn browse_newer(&mut self) -> Action {
@@ -146,7 +145,7 @@ impl Editor {
         } else {
             self.set_line(draft);
         }
-        Action::Redraw
+        Action::None
     }
 
     fn set_line(&mut self, line: String) {
@@ -261,7 +260,7 @@ mod tests {
     #[test]
     fn tab_finishes_a_certain_word_and_adds_a_space() {
         let mut editor = typed("list se");
-        assert_eq!(editor.tab(&servers()), Action::Redraw);
+        assert_eq!(editor.tab(&servers()), Action::None);
         assert_eq!(editor.line(), "list servers ");
         assert_eq!(editor.cursor(), 13);
     }
@@ -276,7 +275,7 @@ mod tests {
     #[test]
     fn first_tab_goes_as_far_as_certain_then_second_lists() {
         let mut editor = typed("set pick s");
-        assert_eq!(editor.tab(&servers()), Action::Redraw);
+        assert_eq!(editor.tab(&servers()), Action::None);
         assert_eq!(editor.line(), "set pick sto");
         let Action::ShowCandidates(listed) = editor.tab(&servers()) else {
             panic!("second tab should list");

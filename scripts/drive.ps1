@@ -11,7 +11,7 @@ Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -ReferencedAssemblies System.Drawing -Path (Join-Path $PSScriptRoot 'testhelpers.cs')
 
-$VK_RETURN = 0x0D; $VK_ESCAPE = 0x1B; $VK_DOWN = 0x28; $VK_F1 = 0x70; $VK_F2 = 0x71; $VK_F3 = 0x72
+$VK_RETURN = 0x0D; $VK_ESCAPE = 0x1B; $VK_F1 = 0x70; $VK_F2 = 0x71; $VK_F3 = 0x72
 $VK_TAB = 0x09
 
 function WaitForWindow($process, $seconds = 20) {
@@ -139,9 +139,3 @@ function UiClick($hwnd, $name) {
     Start-Sleep -Milliseconds 300
 }
 
-# Clicks away from a dropdown on the title bar, because an open list covers the window below it.
-function ClickTitleBar($hwnd) {
-    $frame = [W]::Rect($hwnd)
-    [W]::Click([int](($frame[0] + $frame[2]) / 2), $frame[1] + 10)
-    Start-Sleep -Milliseconds 300
-}

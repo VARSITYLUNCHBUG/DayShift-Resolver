@@ -21,7 +21,7 @@ const LOG_EVERY: Duration = Duration::from_secs(5);
 /// Looking for a log that isn't there means reading the registry and Steam's files.
 const SEARCH_EVERY: Duration = Duration::from_secs(30);
 /// On a first read, skip most of a huge log. Its end holds the current state.
-const MAX_FIRST_READ: u64 = 16 << 20;
+const MAX_FIRST_READ: u64 = diag::MAX_LOG_BYTES;
 /// The last value holds for this many misses, because single ICMP failures are common here.
 const HOLD_MISSES: u32 = 2;
 /// How long a running game's log can stay unchanged before it counts as not being written. A logging

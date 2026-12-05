@@ -89,7 +89,7 @@ only holds the current session. Blocking works without the log.
 
 ## Checking the block directly
 
-- Open the console with the backtick key. While it's open, a report lists traffic stopped by the
-  block, such as `blocked deadlock.exe -> waw`.
+- Open the console with the backtick key and run `start report`. The report lists traffic stopped by
+  the block, such as `blocked deadlock.exe -> waw`.
 - From an admin Command Prompt, `netsh wfp show state file=wfp.xml` writes the active filters to
   `wfp.xml`. Search it for `dl-conn-rs`.

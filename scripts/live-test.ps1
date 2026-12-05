@@ -134,6 +134,7 @@ try {
     Note "--- console"
     ToggleConsole $app.Hwnd
     Check 'backtick opens the console' ($null -ne (UiFindEdit $app.Hwnd 'dl-conn-rs>'))
+    RunCommand $app.Hwnd 'start report --every 2'
     for ($i = 0; $i -lt 8; $i++) { UdpSend $shut; Start-Sleep -Seconds 1 }
     Check 'the log has history from before it opened' (LogHas 'start: active')
     Check 'a dropdown choice is logged as a command' (LogHas "> set pick $openCode")

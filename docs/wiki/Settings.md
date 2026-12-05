@@ -13,7 +13,7 @@ defaults and never changes a block.
 | `refresh_minutes` | `0`, or `5` to `1440` | `5` | Relay list refresh. `0` is manual, which also stops automatic filter repair |
 | `hold_in_game` | `on`, `off` | `off` | Delays background filter rewrites while a game runs. New relays stay unblocked until it closes |
 | `report_every` | `1` to `3600` s | `5` | Console report interval |
-| `report_on_open` | `on`, `off` | `on` | Start the report when the console opens |
+| `report_on_open` | `on`, `off` | `off` | Start the report when the console opens |
 | `clear_on_exit` | `on`, `off` | `off` | Remove the block when the app closes |
 | `theme` | `dark`, `light`, `system` | `system` | Dark is Dracula, Light is Catppuccin Latte, System follows Windows |
 | `log_path` | `auto` or a path | `auto` | The game log to read. `auto` finds Deadlock's. Other games are untested |

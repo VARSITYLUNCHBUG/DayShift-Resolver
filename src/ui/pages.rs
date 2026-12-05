@@ -504,7 +504,7 @@ impl ConsolePage {
 
 fn perform(action: Action, session: &Handle) {
     match action {
-        Action::None | Action::Redraw => {}
+        Action::None => {}
         Action::Submit(line) => {
             // The result reaches the log, so the reply isn't needed here.
             let _ = session.run(&line);

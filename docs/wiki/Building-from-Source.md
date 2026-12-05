@@ -69,7 +69,8 @@ they take is the `dl_conn_rs-*.exe` printed by `cargo test --no-run`.
 ## Design
 
 Commands are the only way to act on the app. The window and its console are thin front-ends that
-send `verb noun [options]` lines to one session, which runs them one at a time.
+send `verb noun [options]` lines to one session, which takes them one at a time. Slow diagnostics
+finish on their own threads, so they never delay a pick.
 
 ```
 window --- command lines --> command.rs parses --> session.rs --> wfp / sdr / diag / analysis
@@ -80,7 +81,8 @@ window --- command lines --> command.rs parses --> session.rs --> wfp / sdr / di
 | Path | Purpose |
 | --- | --- |
 | `src/command.rs` | The command table, which drives parsing, help and completion |
-| `src/session.rs` | Runs commands, and owns the relays, pick and refresh loop |
+| `src/session.rs` | Runs commands, and owns the relays and pick |
+| `src/fetch.rs` | The relay list refresh loop |
 | `src/wfp.rs` | Windows Filtering Platform filters and drop events |
 | `src/sdr.rs` | Fetches and parses relay lists, and works out what to block |
 | `src/diag.rs` | Processes, routes, latency and finding the game's log |

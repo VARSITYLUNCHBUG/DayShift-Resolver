@@ -33,7 +33,7 @@ struct RawRelay {
     ipv4: Option<String>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Pop {
     pub desc: String,
     pub ips: BTreeSet<Ipv4Addr>,
@@ -150,6 +150,14 @@ fn fingerprint(blocks: &Blocks) -> u64 {
         })
 }
 
+/// The sites to keep open: none, the pick, or the pick and its backup.
+pub fn open_sites<'a>(pick: &'a str, backup: Option<&'a str>) -> Vec<&'a str> {
+    if pick.is_empty() {
+        return Vec::new();
+    }
+    std::iter::once(pick).chain(backup).collect()
+}
+
 /// The open sites a stamp names: the pick, and the backup if there is one.
 pub fn sites_in_stamp(stamp: &str) -> (String, Option<String>) {
     let sites = stamp.split(' ').next().unwrap_or_default();
@@ -187,6 +195,9 @@ pub struct Client {
     connection: Handle,
     _session: Handle,
 }
+
+// WinHTTP handles may be used from any thread. A client is only ever used by one at a time.
+unsafe impl Send for Client {}
 
 impl Client {
     pub fn new() -> Result<Self, String> {

@@ -4,8 +4,9 @@ Press the backtick key to open or close the console. It's mainly a live log, wit
 bottom. Everything the app does is a `verb noun [options]` command, and the dropdown runs the same
 commands, so its choices show up in the log too.
 
-While the console is open, a report repeats every 5 seconds by default. It shows processes, the
-pick, relay latency and routes, and any traffic stopped by the block. Use `stop report` for quiet.
+`start report` repeats a report every 5 seconds by default. It shows processes, the pick, relay
+latency and routes, and any traffic stopped by the block. `stop report` or closing the console ends
+it. Turn on `report_on_open` to start it whenever the console opens.
 
 ## Commands
 
@@ -25,7 +26,7 @@ pick, relay latency and routes, and any traffic stopped by the block. Use `stop 
 | `show report` | Print processes, pick, relays and blocked traffic once |
 | `start report [--every <secs>]` | Repeat the report and collect blocked traffic |
 | `stop report` | Stop repeating the report |
-| `toggle console` | Show or hide the console, and its report with it |
+| `toggle console` | Show or hide the console. Hiding it stops the report |
 | `clear screen` | Clear the console |
 | `show config` | Show every setting and what it does |
 | `set config <key> <value>` | Change a setting and save it |

@@ -11,6 +11,7 @@ mod analysis;
 mod command;
 mod diag;
 mod editor;
+mod fetch;
 mod guide;
 mod log;
 mod monitor;

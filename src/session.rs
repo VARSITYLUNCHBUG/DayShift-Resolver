@@ -6,27 +6,20 @@
 use crate::analysis::{self, GameView};
 use crate::command::{self, Command, ServerName};
 use crate::diag;
+use crate::fetch::{self, Wake};
 use crate::guide;
 use crate::log;
 use crate::monitor::{self, Chip, Control, Direct, GameLog, Monitor};
-use crate::sdr::{self, Blocks, Client, Pops};
+use crate::sdr::{self, Blocks, Pops};
 use crate::settings::{self, Row, Settings};
 use crate::wfp::{Applied, Engine};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-
-/// Failed fetches back off up to this, whatever the refresh setting.
-const RETRY_MAX: Duration = Duration::from_secs(300);
-/// Stands in for "never" when refreshing is manual.
-const MANUAL: Duration = Duration::from_secs(365 * 24 * 3600);
-/// Picking pulls the next fetch forward, but never closer than this to the last one.
-const MIN_FETCH_GAP: Duration = Duration::from_secs(30);
-const RETRY_MIN: Duration = Duration::from_secs(5);
-const MAX_JITTER_MS: u32 = 15_000;
+use std::time::{Duration, Instant};
 
 /// What the session blocks with. The real one is the WFP [`Engine`].
 pub trait Firewall: Send + 'static {
@@ -182,6 +175,26 @@ impl Output {
 
 pub type Reply = Result<Output, String>;
 
+/// How a command is answered.
+enum Step {
+    Done(Reply),
+    /// Work that can take a while. It runs off the session's thread, so it never delays a pick.
+    Slow(Box<dyn FnOnce() -> Reply + Send>),
+}
+
+impl Step {
+    fn slow(job: impl FnOnce() -> Reply + Send + 'static) -> Self {
+        Self::Slow(Box::new(job))
+    }
+}
+
+fn print(result: &Reply) {
+    match result {
+        Ok(output) => output.render().into_iter().for_each(log::line),
+        Err(error) => log!("error: {error}"),
+    }
+}
+
 enum Message {
     Request {
         line: String,
@@ -195,14 +208,6 @@ enum Message {
     },
     Offline,
     Monitor(Monitor),
-}
-
-enum Wake {
-    /// Refresh soon, respecting the minimum gap between fetches.
-    Soon,
-    Now,
-    /// The refresh setting changed. In minutes, with 0 meaning manual.
-    Interval(u32),
 }
 
 /// How front-ends reach the session. Cheap to clone.
@@ -256,22 +261,26 @@ impl Handle {
 
 pub fn spawn(firewall: impl Firewall, host: impl Host) -> Handle {
     let (tx, rx) = channel();
-    let (wake_tx, wake_rx) = channel();
     let settings_path = settings::default_path();
     let (settings, notes) = settings_path
         .as_deref()
         .map_or_else(Default::default, settings::load);
     notes.into_iter().for_each(log::line);
     let fetch_tx = tx.clone();
-    let minutes = settings.refresh_minutes;
-    thread::spawn(move || fetch_loop(&fetch_tx, &wake_rx, minutes));
+    let wake = fetch::spawn(settings.refresh_minutes, move |relays| {
+        let message = relays.map_or(Message::Offline, |relays| Message::Relays {
+            pops: relays.pops,
+            complete: relays.complete,
+        });
+        fetch_tx.send(message).is_ok()
+    });
     let monitor_tx = tx.clone();
     let control = monitor::spawn(
         settings.ping_every,
         settings.log_path.clone(),
         move |state| monitor_tx.send(Message::Monitor(state)).is_ok(),
     );
-    let mut session = Session::new(firewall, host, wake_tx);
+    let mut session = Session::new(firewall, host, wake);
     session.settings = settings;
     session.settings_path = settings_path;
     session.control = Some(control);
@@ -300,93 +309,11 @@ pub fn spawn_offline(firewall: impl Firewall, host: impl Host) -> Handle {
     handle
 }
 
-/// Spreads refreshes out so many clients don't hit the API in lockstep.
-fn jitter() -> Duration {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |now| now.subsec_nanos());
-    Duration::from_millis(u64::from(nanos % MAX_JITTER_MS))
-}
-
-fn refresh_every(minutes: u32) -> Duration {
-    if minutes == 0 {
-        MANUAL
-    } else {
-        Duration::from_secs(u64::from(minutes) * 60)
-    }
-}
-
-/// Keeps each app's last good config, so one failed fetch never shrinks the merged relay set.
-fn fetch_loop(tx: &Sender<Message>, wake: &Receiver<Wake>, minutes: u32) {
-    let mut client = None;
-    let mut refresh = refresh_every(minutes);
-    let mut cache: [Option<Pops>; sdr::APPS.len()] = Default::default();
-    let mut backoff = RETRY_MIN;
-    loop {
-        let fetched_at = Instant::now();
-        let mut all_ok = true;
-        for (slot, app) in cache.iter_mut().zip(sdr::APPS) {
-            // A client that couldn't be made is tried again, not remembered as broken.
-            if client.is_none() {
-                client = Client::new()
-                    .inspect_err(|error| log!("fetch: {error}"))
-                    .ok();
-            }
-            let result = client
-                .as_ref()
-                .ok_or_else(|| "no connection".to_string())
-                .and_then(|client| client.config(app));
-            match result {
-                Ok(pops) => {
-                    log!("fetch app {app}: {} sites with relays", pops.len());
-                    *slot = Some(pops);
-                }
-                Err(error) => {
-                    log!("fetch app {app}: {error}");
-                    all_ok = false;
-                }
-            }
-        }
-        let message = if cache.iter().any(Option::is_some) {
-            Message::Relays {
-                pops: sdr::merge(cache.iter().flatten()),
-                complete: cache.iter().all(Option::is_some),
-            }
-        } else {
-            Message::Offline
-        };
-        if tx.send(message).is_err() {
-            return;
-        }
-        let delay = if all_ok {
-            backoff = RETRY_MIN;
-            refresh
-        } else {
-            let current = backoff;
-            backoff = (backoff * 2).min(RETRY_MAX);
-            current
-        };
-        let mut next = fetched_at + delay + jitter();
-        let earliest = fetched_at + MIN_FETCH_GAP;
-        loop {
-            match wake.recv_timeout(next.saturating_duration_since(Instant::now())) {
-                Ok(Wake::Soon) => next = next.min(earliest),
-                Ok(Wake::Interval(minutes)) => {
-                    refresh = refresh_every(minutes);
-                    if all_ok {
-                        next = fetched_at + refresh + jitter();
-                    }
-                }
-                Ok(Wake::Now) | Err(RecvTimeoutError::Timeout) => break,
-                Err(RecvTimeoutError::Disconnected) => return,
-            }
-        }
-    }
-}
-
 struct Report {
     every: Duration,
     next: Instant,
+    /// A round is still being gathered, so the next one waits.
+    busy: Arc<AtomicBool>,
 }
 
 struct Session<F, H> {
@@ -498,16 +425,31 @@ impl<F: Firewall, H: Host> Session<F, H> {
         if !silent {
             log!("> {line}");
         }
-        let result = command::parse(line).and_then(|command| self.execute(command));
-        if !silent {
-            match &result {
-                Ok(output) => output.render().into_iter().for_each(log::line),
-                Err(error) => log!("error: {error}"),
+        let step = match command::parse(line) {
+            Ok(command) => self.execute(command),
+            Err(error) => Step::Done(Err(error)),
+        };
+        match step {
+            Step::Done(result) => {
+                if !silent {
+                    print(&result);
+                    // Even a failure counts: a dropdown may need to snap back to what's really
+                    // active.
+                    self.host.changed();
+                }
+                let _ = reply.send(result);
             }
-            // Even a failure counts: a dropdown may need to snap back to what's really active.
-            self.host.changed();
+            Step::Slow(job) => {
+                let reply = reply.clone();
+                thread::spawn(move || {
+                    let result = job();
+                    if !silent {
+                        print(&result);
+                    }
+                    let _ = reply.send(result);
+                });
+            }
         }
-        let _ = reply.send(result);
     }
 
     fn relays(&mut self, pops: Pops) {
@@ -599,8 +541,8 @@ impl<F: Firewall, H: Host> Session<F, H> {
         }
     }
 
-    fn execute(&mut self, command: Command) -> Reply {
-        match command {
+    fn execute(&mut self, command: Command) -> Step {
+        Step::Done(match command {
             Command::Help { topic } => command::help(topic.as_deref()).map(Output::Lines),
             Command::ListServers { filter } => Ok(self.list_servers(filter.as_deref())),
             Command::ListRelays { server } => self.list_relays(server.as_deref()),
@@ -619,14 +561,19 @@ impl<F: Firewall, H: Host> Session<F, H> {
                 let _ = self.wake.send(Wake::Now);
                 Ok(Output::line("refreshing relays".to_string()))
             }
-            Command::ShowRoutes { server } => Ok(Output::Lines(diag::routes(
-                &self.targets(server.as_deref())?,
-            ))),
-            Command::PingRelays { server } => Ok(Output::Lines(diag::pings(
-                &self.targets(server.as_deref())?,
-            ))),
+            Command::ShowRoutes { server } => match self.targets(server.as_deref()) {
+                Ok(ips) => return Step::slow(move || Ok(Output::Lines(diag::routes(&ips)))),
+                Err(error) => Err(error),
+            },
+            Command::PingRelays { server } => match self.targets(server.as_deref()) {
+                Ok(ips) => return Step::slow(move || Ok(Output::Lines(diag::pings(&ips)))),
+                Err(error) => Err(error),
+            },
             Command::ShowProcesses => Ok(Output::line(diag::processes())),
-            Command::ShowReport => Ok(Output::Lines(diag::report(&self.pops, &self.open_sites()))),
+            Command::ShowReport => {
+                let report = self.gather_report();
+                return Step::slow(move || Ok(Output::Lines(report())));
+            }
             Command::StartReport { every } => self.start_report(every),
             Command::StopReport => {
                 self.stop_report();
@@ -649,7 +596,7 @@ impl<F: Firewall, H: Host> Session<F, H> {
             Command::ShowConfig => Ok(Output::Config(self.settings.rows())),
             Command::SetConfig { key, value } => self.set_config(&key, &value),
             Command::ClearConfig { key } => self.clear_config(key.as_deref()),
-            Command::AnalyzeLog => self.analyze_log(),
+            Command::AnalyzeLog => return self.analyze_log(),
             Command::ShowGuide => Ok(Output::Lines(guide::lines())),
             Command::Quit => {
                 if self.settings.clear_on_exit
@@ -661,7 +608,7 @@ impl<F: Firewall, H: Host> Session<F, H> {
                 self.host.quit();
                 Ok(Output::Lines(Vec::new()))
             }
-        }
+        })
     }
 
     fn set_config(&mut self, key: &str, value: &str) -> Reply {
@@ -728,18 +675,26 @@ impl<F: Firewall, H: Host> Session<F, H> {
             .map_err(|error| format!("applied for now, but it couldn't be saved: {error}"))
     }
 
-    fn analyze_log(&self) -> Reply {
-        let (text, mut context) = diag::read_log(self.settings.log_path.as_deref())?;
-        context.pick.clone_from(&self.pick);
-        context.backup.clone_from(&self.backup);
-        context.exitlag = self.monitor.exitlag;
-        if let Direct::Ms(ms) = self.monitor.direct {
-            context.direct_ms = Some(ms);
-        }
-        Ok(Output::Lines(analysis::report(
-            &analysis::parse(&text),
-            &context,
-        )))
+    /// Reads and reports on the game's log, which can be large.
+    fn analyze_log(&self) -> Step {
+        let log_path = self.settings.log_path.clone();
+        let pick = self.pick.clone();
+        let backup = self.backup.clone();
+        let exitlag = self.monitor.exitlag;
+        let direct = self.monitor.direct.clone();
+        Step::slow(move || {
+            let (text, mut context) = diag::read_log(log_path.as_deref())?;
+            context.pick = pick;
+            context.backup = backup;
+            context.exitlag = exitlag;
+            if let Direct::Ms(ms) = direct {
+                context.direct_ms = Some(ms);
+            }
+            Ok(Output::Lines(analysis::report(
+                &analysis::parse(&text),
+                &context,
+            )))
+        })
     }
 
     fn list_servers(&self, filter: Option<&str>) -> Output {
@@ -886,14 +841,8 @@ impl<F: Firewall, H: Host> Session<F, H> {
         Ok(Output::Status(Box::new(self.status())))
     }
 
-    /// The sites to keep open: none, the pick, or the pick and its backup.
     fn open_sites(&self) -> Vec<&str> {
-        if self.pick.is_empty() {
-            return Vec::new();
-        }
-        std::iter::once(self.pick.as_str())
-            .chain(self.backup.as_deref())
-            .collect()
+        sdr::open_sites(&self.pick, self.backup.as_deref())
     }
 
     /// The relays a diagnostic command should look at: the named server's, or the pick's.
@@ -966,6 +915,7 @@ impl<F: Firewall, H: Host> Session<F, H> {
         self.report = Some(Report {
             every: Duration::from_secs(secs),
             next: Instant::now(),
+            busy: Arc::default(),
         });
         Ok(Output::line(format!("report every {secs} s")))
     }
@@ -977,881 +927,26 @@ impl<F: Firewall, H: Host> Session<F, H> {
         }
     }
 
+    /// A report as of now, to be gathered on another thread because it pings the open relays.
+    fn gather_report(&self) -> impl FnOnce() -> Vec<String> + Send + 'static {
+        let (pops, pick, backup) = (self.pops.clone(), self.pick.clone(), self.backup.clone());
+        move || diag::report(&pops, &sdr::open_sites(&pick, backup.as_deref()))
+    }
+
     fn report_tick(&mut self) {
-        diag::report(&self.pops, &self.open_sites())
-            .into_iter()
-            .for_each(log::line);
+        let gather = self.gather_report();
         if let Some(report) = &mut self.report {
             report.next = Instant::now() + report.every;
+            if !report.busy.swap(true, Ordering::AcqRel) {
+                let busy = report.busy.clone();
+                thread::spawn(move || {
+                    gather().into_iter().for_each(log::line);
+                    busy.store(false, Ordering::Release);
+                });
+            }
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::analysis::RouteState;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-
-    #[derive(Default)]
-    struct FakeState {
-        stamp: Mutex<Option<String>>,
-        filters: AtomicUsize,
-        unreadable: AtomicBool,
-        writes: AtomicUsize,
-        fail_apply: AtomicBool,
-        watching: AtomicBool,
-    }
-
-    #[derive(Clone, Default)]
-    struct FakeFirewall(Arc<FakeState>);
-
-    impl FakeFirewall {
-        fn stamp(&self) -> Option<String> {
-            self.0.stamp.lock().unwrap().clone()
-        }
-    }
-
-    impl Firewall for FakeFirewall {
-        fn applied(&self) -> Result<Option<Applied>, String> {
-            if self.0.unreadable.load(Ordering::Relaxed) {
-                return Err("unreadable".to_string());
-            }
-            Ok(self.stamp().map(|stamp| Applied {
-                stamp,
-                filters: self.0.filters.load(Ordering::Relaxed),
-            }))
-        }
-        fn apply(&self, stamp: &str, blocks: &Blocks) -> Result<(), String> {
-            if self.0.fail_apply.load(Ordering::Relaxed) {
-                return Err("denied".to_string());
-            }
-            self.0.filters.store(blocks.len(), Ordering::Relaxed);
-            self.0.writes.fetch_add(1, Ordering::Relaxed);
-            *self.0.stamp.lock().unwrap() = Some(stamp.to_string());
-            Ok(())
-        }
-        fn clear(&self) -> Result<(), String> {
-            if self.0.fail_apply.load(Ordering::Relaxed) {
-                return Err("denied".to_string());
-            }
-            *self.0.stamp.lock().unwrap() = None;
-            Ok(())
-        }
-        fn watch_drops(&self, on: bool) -> Result<(), String> {
-            self.0.watching.store(on, Ordering::Relaxed);
-            Ok(())
-        }
-    }
-
-    #[derive(Clone, Default)]
-    struct FakeHost {
-        visible: Arc<AtomicBool>,
-        quit: Arc<AtomicBool>,
-    }
-
-    impl Host for FakeHost {
-        fn toggle_console(&self) -> bool {
-            !self.visible.fetch_not(Ordering::Relaxed)
-        }
-        fn quit(&self) {
-            self.quit.store(true, Ordering::Relaxed);
-        }
-        fn changed(&self) {}
-    }
-
-    type TestSession = Session<FakeFirewall, FakeHost>;
-
-    fn pops() -> Pops {
-        sdr::parse(
-            r#"{"pops":{
-                "fra":{"desc":"Frankfurt (Germany)","relays":[{"ipv4":"1.1.1.1"},{"ipv4":"1.1.1.2"}]},
-                "waw":{"desc":"Warsaw (Poland)","relays":[{"ipv4":"2.2.2.2"}]},
-                "jnb":{"desc":"Johannesburg (South Africa)","relays":[{"ipv4":"3.3.3.3"}]}
-            }}"#,
-        )
-        .unwrap()
-    }
-
-    fn session() -> (TestSession, FakeFirewall, FakeHost, Receiver<Wake>) {
-        let firewall = FakeFirewall::default();
-        let host = FakeHost::default();
-        let (wake, wake_rx) = channel();
-        let mut session = Session::new(firewall.clone(), host.clone(), wake);
-        session.relays(pops());
-        (session, firewall, host, wake_rx)
-    }
-
-    fn run(session: &mut TestSession, line: &str) -> Reply {
-        command::parse(line).and_then(|command| session.execute(command))
-    }
-
-    fn writes(firewall: &FakeFirewall) -> usize {
-        firewall.0.writes.load(Ordering::Relaxed)
-    }
-
-    #[test]
-    fn a_pick_applies_once_and_repeats_write_nothing() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        assert_eq!(writes(&firewall), 1);
-        assert!(firewall.stamp().unwrap().starts_with("fra "));
-
-        run(&mut session, "set pick fra").unwrap();
-        session.relays(pops());
-        assert_eq!(writes(&firewall), 1, "same result must not rewrite filters");
-    }
-
-    #[test]
-    fn changed_relays_rewrite_the_block() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        let mut changed = pops();
-        changed.remove("waw");
-        session.relays(changed);
-        assert_eq!(writes(&firewall), 2);
-    }
-
-    #[test]
-    fn a_backup_stays_open_and_is_recovered_on_reopen() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set pick fra --backup waw").unwrap();
-        assert!(firewall.stamp().unwrap().starts_with("fra+waw "));
-        let status = session.status();
-        assert_eq!(status.backup.as_deref(), Some("waw"));
-        assert_eq!((status.blocked, status.sites_blocked), (1, 1));
-        assert!(
-            Output::Status(Box::new(status)).render()[0].contains("backup waw, 1 relay blocked")
-        );
-
-        let (wake, _wake_rx) = channel();
-        let reopened = Session::new(firewall, FakeHost::default(), wake);
-        assert_eq!(reopened.pick, "fra");
-        assert_eq!(reopened.backup.as_deref(), Some("waw"));
-    }
-
-    #[test]
-    fn a_plain_pick_returns_to_strict_blocking() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set pick fra --backup waw").unwrap();
-        run(&mut session, "set pick fra").unwrap();
-        assert_eq!(session.backup, None);
-        assert!(firewall.stamp().unwrap().starts_with("fra "));
-        assert_eq!(writes(&firewall), 2);
-    }
-
-    #[test]
-    fn repeating_a_backup_writes_nothing_and_changing_it_does() {
-        let (mut session, firewall, _, wake) = session();
-        run(&mut session, "set pick fra --backup waw").unwrap();
-        assert!(matches!(wake.try_recv(), Ok(Wake::Soon)));
-        run(&mut session, "set pick fra --backup waw").unwrap();
-        assert_eq!(writes(&firewall), 1);
-        assert!(wake.try_recv().is_err());
-        run(&mut session, "set pick fra --backup jnb").unwrap();
-        assert_eq!(writes(&firewall), 2);
-        assert!(matches!(wake.try_recv(), Ok(Wake::Soon)));
-    }
-
-    #[test]
-    fn an_unknown_backup_errors_and_changes_nothing() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        let before = firewall.stamp();
-        let error = run(&mut session, "set pick waw --backup nope").unwrap_err();
-        assert!(error.contains("unknown server 'nope'"), "{error}");
-        assert_eq!(firewall.stamp(), before);
-        assert_eq!(session.pick, "fra");
-    }
-
-    #[test]
-    fn a_backup_leaving_the_list_keeps_the_block() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set pick fra --backup waw").unwrap();
-        let before = firewall.stamp();
-        let mut without_backup = pops();
-        without_backup.remove("waw");
-        session.relays(without_backup);
-        assert_eq!(firewall.stamp(), before);
-        assert_eq!(writes(&firewall), 1);
-    }
-
-    #[test]
-    fn clear_pick_removes_the_backup_too() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set pick fra --backup waw").unwrap();
-        run(&mut session, "clear pick").unwrap();
-        assert_eq!(firewall.stamp(), None);
-        assert_eq!(session.backup, None);
-        assert!(session.open_sites().is_empty());
-    }
-
-    #[test]
-    fn unknown_server_errors_and_changes_nothing() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        let before = firewall.stamp();
-        let error = run(&mut session, "set pick nope").unwrap_err();
-        assert!(error.contains("unknown server 'nope'"), "{error}");
-        assert_eq!(firewall.stamp(), before);
-        assert_eq!(session.pick, "fra");
-    }
-
-    #[test]
-    fn picking_before_relays_load_says_so() {
-        let (wake, _wake_rx) = channel();
-        let mut session = Session::new(FakeFirewall::default(), FakeHost::default(), wake);
-        let error = run(&mut session, "set pick fra").unwrap_err();
-        assert!(error.contains("aren't loaded"), "{error}");
-    }
-
-    #[test]
-    fn clear_pick_removes_the_block() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        run(&mut session, "clear pick").unwrap();
-        assert_eq!(firewall.stamp(), None);
-        assert_eq!(session.pick, "");
-    }
-
-    #[test]
-    fn a_failed_fetch_keeps_the_block() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        let before = firewall.stamp();
-        // The fetch loop reports failure as Offline, or a list without the pick.
-        session.offline = true;
-        let mut without_pick = pops();
-        without_pick.remove("fra");
-        session.relays(without_pick);
-        assert_eq!(firewall.stamp(), before);
-        assert_eq!(writes(&firewall), 1);
-        assert_eq!(session.pick, "fra");
-    }
-
-    #[test]
-    fn firewall_errors_reach_the_caller_and_the_status() {
-        let (mut session, firewall, _, _wake) = session();
-        firewall.0.fail_apply.store(true, Ordering::Relaxed);
-        assert_eq!(run(&mut session, "set pick fra").unwrap_err(), "denied");
-        assert_eq!(session.status().error.as_deref(), Some("denied"));
-        firewall.0.fail_apply.store(false, Ordering::Relaxed);
-        run(&mut session, "set pick fra").unwrap();
-        assert_eq!(session.status().error, None);
-    }
-
-    #[test]
-    fn reopening_recovers_the_pick_from_the_firewall() {
-        let firewall = FakeFirewall::default();
-        *firewall.0.stamp.lock().unwrap() = Some("waw 0123".to_string());
-        let (wake, _wake_rx) = channel();
-        let session = Session::new(firewall, FakeHost::default(), wake);
-        assert_eq!(session.pick, "waw");
-    }
-
-    #[test]
-    fn a_failed_switch_leaves_status_as_it_was() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        firewall.0.fail_apply.store(true, Ordering::Relaxed);
-        run(&mut session, "set pick waw").unwrap_err();
-        assert_eq!(session.pick, "fra");
-        run(&mut session, "clear pick").unwrap_err();
-        assert_eq!(session.pick, "fra");
-        assert_eq!(session.status().blocked, 2);
-    }
-
-    #[test]
-    fn removed_filters_are_written_again() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        firewall.0.filters.store(1, Ordering::Relaxed);
-        session.relays(pops());
-        assert_eq!(writes(&firewall), 2);
-    }
-
-    #[test]
-    fn an_incomplete_list_never_rewrites_a_block() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        let before = firewall.stamp();
-        let mut partial = pops();
-        partial.remove("waw");
-        session.complete = false;
-        session.relays(partial);
-        assert_eq!(firewall.stamp(), before);
-        let error = run(&mut session, "set pick jnb").unwrap_err();
-        assert!(error.contains("still loading"), "{error}");
-        assert_eq!(session.pick, "fra");
-        run(&mut session, "clear pick").unwrap();
-        assert_eq!(firewall.stamp(), None);
-        run(&mut session, "set pick jnb").unwrap();
-        assert!(
-            firewall.stamp().unwrap().starts_with("jnb "),
-            "no block to shrink"
-        );
-    }
-
-    #[test]
-    fn a_block_that_cannot_be_read_is_never_lifted() {
-        let firewall = FakeFirewall::default();
-        *firewall.0.stamp.lock().unwrap() = Some("waw 0123".to_string());
-        firewall.0.unreadable.store(true, Ordering::Relaxed);
-        let (wake, _wake_rx) = channel();
-        let mut session = Session::new(firewall.clone(), FakeHost::default(), wake);
-        session.relays(pops());
-        assert_eq!(firewall.stamp().as_deref(), Some("waw 0123"));
-        assert_eq!(session.status().error.as_deref(), Some("unreadable"));
-
-        firewall.0.unreadable.store(false, Ordering::Relaxed);
-        session.relays(pops());
-        assert_eq!(session.pick, "waw");
-        assert_eq!(session.status().error, None);
-    }
-
-    #[test]
-    fn status_reports_what_is_blocked() {
-        let (mut session, _, _, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        let status = session.status();
-        assert_eq!(status.pick_desc.as_deref(), Some("Frankfurt (Germany)"));
-        assert_eq!((status.blocked, status.sites_blocked), (2, 2));
-        assert!(Output::Status(Box::new(status)).render()[0].contains("2 relays blocked"));
-    }
-
-    #[test]
-    fn list_servers_filters_by_code_or_name() {
-        let (session, _, _, _wake) = session();
-        let codes = |filter| match session.list_servers(filter) {
-            Output::Servers(servers) => servers
-                .into_iter()
-                .map(|server| server.code)
-                .collect::<Vec<_>>(),
-            other => panic!("{other:?}"),
-        };
-        assert_eq!(codes(None).len(), 3);
-        assert_eq!(codes(Some("SOUTH")), ["jnb"]);
-        assert_eq!(codes(Some("wa")), ["waw"]);
-        assert!(codes(Some("nowhere")).is_empty());
-    }
-
-    #[test]
-    fn list_relays_can_narrow_to_one_server() {
-        let (mut session, _, _, _wake) = session();
-        let Output::Lines(all) = run(&mut session, "list relays").unwrap() else {
-            panic!();
-        };
-        assert_eq!(all.len(), 3);
-        let Output::Lines(one) = run(&mut session, "list relays fra").unwrap() else {
-            panic!();
-        };
-        assert_eq!(one, ["fra    1.1.1.1 1.1.1.2"]);
-        assert!(run(&mut session, "list relays nope").is_err());
-    }
-
-    #[test]
-    fn diagnostics_need_a_target() {
-        let (mut session, _, _, _wake) = session();
-        assert!(
-            run(&mut session, "show routes")
-                .unwrap_err()
-                .contains("name a server")
-        );
-        assert!(
-            run(&mut session, "ping relays nope")
-                .unwrap_err()
-                .contains("unknown")
-        );
-    }
-
-    #[test]
-    fn the_console_toggle_drives_the_report_and_drop_watching() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "toggle console").unwrap();
-        assert!(session.report.is_some());
-        assert!(firewall.0.watching.load(Ordering::Relaxed));
-        run(&mut session, "toggle console").unwrap();
-        assert!(session.report.is_none());
-        assert!(!firewall.0.watching.load(Ordering::Relaxed));
-    }
-
-    #[test]
-    fn report_interval_is_configurable() {
-        let (mut session, _, _, _wake) = session();
-        let output = run(&mut session, "start report --every 30").unwrap();
-        assert_eq!(output, Output::line("report every 30 s".to_string()));
-        assert_eq!(
-            session.report.as_ref().unwrap().every,
-            Duration::from_secs(30)
-        );
-        run(&mut session, "stop report").unwrap();
-        assert!(session.report.is_none());
-    }
-
-    #[test]
-    fn refresh_and_pick_wake_the_fetch_loop_appropriately() {
-        let (mut session, _, _, wake) = session();
-        run(&mut session, "refresh relays").unwrap();
-        assert!(matches!(wake.try_recv(), Ok(Wake::Now)));
-        run(&mut session, "set pick fra").unwrap();
-        assert!(matches!(wake.try_recv(), Ok(Wake::Soon)));
-        run(&mut session, "set pick fra").unwrap();
-        assert!(
-            wake.try_recv().is_err(),
-            "an unchanged pick needs no refresh"
-        );
-    }
-
-    #[test]
-    fn a_default_backup_applies_to_plain_picks() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set config backup waw").unwrap();
-        run(&mut session, "set pick fra").unwrap();
-        assert_eq!(session.backup.as_deref(), Some("waw"));
-        assert!(firewall.stamp().unwrap().starts_with("fra+waw "));
-    }
-
-    #[test]
-    fn backup_none_overrides_the_default_for_one_pick() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set config backup waw").unwrap();
-        run(&mut session, "set pick fra --backup none").unwrap();
-        assert_eq!(session.backup, None);
-        assert!(firewall.stamp().unwrap().starts_with("fra "));
-    }
-
-    #[test]
-    fn a_stale_default_backup_never_stops_a_pick() {
-        let (mut session, firewall, _, _wake) = session();
-        session.settings.backup = Some("gone".to_string());
-        run(&mut session, "set pick fra").unwrap();
-        assert_eq!(session.backup, None);
-        assert!(firewall.stamp().unwrap().starts_with("fra "));
-
-        session.settings.backup = Some("fra".to_string());
-        run(&mut session, "set pick fra").unwrap();
-        assert_eq!(session.backup, None, "the pick can't be its own backup");
-    }
-
-    #[test]
-    fn changing_the_default_backup_writes_no_filters() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        run(&mut session, "set config backup waw").unwrap();
-        assert_eq!(writes(&firewall), 1);
-        assert_eq!(session.backup, None, "it waits for the next pick");
-    }
-
-    #[test]
-    fn set_config_validates_and_reports() {
-        let (mut session, _, _, _wake) = session();
-        let output = run(&mut session, "set config ping_every 30").unwrap();
-        assert_eq!(output, Output::line("ping_every = 30".to_string()));
-        assert_eq!(session.settings.ping_every, 30);
-        assert!(
-            run(&mut session, "set config ping_every 999")
-                .unwrap_err()
-                .contains("0 to 300")
-        );
-        assert_eq!(session.settings.ping_every, 30);
-        assert!(
-            run(&mut session, "set config backup nope")
-                .unwrap_err()
-                .contains("unknown server 'nope'")
-        );
-        assert_eq!(session.settings.backup, None);
-    }
-
-    #[test]
-    fn show_config_returns_typed_rows() {
-        let (mut session, _, _, _wake) = session();
-        let Output::Config(rows) = run(&mut session, "show config").unwrap() else {
-            panic!();
-        };
-        assert!(rows.iter().any(|row| row.key == "hold_in_game"));
-        let lines = Output::Config(rows).render();
-        assert!(lines.iter().any(|line| line.starts_with("ping_every")));
-    }
-
-    #[test]
-    fn clear_config_restores_one_or_all() {
-        let (mut session, _, _, _wake) = session();
-        run(&mut session, "set config ping_every 30").unwrap();
-        run(&mut session, "set config report_every 60").unwrap();
-        run(&mut session, "clear config ping_every").unwrap();
-        assert_eq!(session.settings.ping_every, 5);
-        assert_eq!(session.settings.report_every, 60);
-        run(&mut session, "clear config").unwrap();
-        assert_eq!(session.settings, Settings::default());
-    }
-
-    #[test]
-    fn settings_changes_reach_what_they_control() {
-        let (mut session, _, _, wake) = session();
-        let (control, controls) = channel();
-        session.control = Some(control);
-
-        run(&mut session, "set config ping_every 30").unwrap();
-        assert!(matches!(controls.try_recv(), Ok(Control::PingEvery(30))));
-
-        run(&mut session, "set config log_path D:\\a b\\console.log").unwrap();
-        assert!(matches!(
-            controls.try_recv(),
-            Ok(Control::LogPath(Some(path))) if path == "D:\\a b\\console.log"
-        ));
-
-        run(&mut session, "set config refresh_minutes 0").unwrap();
-        assert!(matches!(wake.try_recv(), Ok(Wake::Interval(0))));
-
-        run(&mut session, "set config report_every 42").unwrap();
-        run(&mut session, "start report").unwrap();
-        assert_eq!(
-            session.report.as_ref().unwrap().every,
-            Duration::from_secs(42)
-        );
-        run(&mut session, "set config report_every 7").unwrap();
-        assert_eq!(
-            session.report.as_ref().unwrap().every,
-            Duration::from_secs(7)
-        );
-    }
-
-    #[test]
-    fn the_monitor_follows_the_pick_and_only_hears_changes() {
-        let (mut session, _, _, _wake) = session();
-        let (control, controls) = channel();
-        session.control = Some(control);
-        run(&mut session, "set pick fra").unwrap();
-        let Ok(Control::Targets { pick, ips }) = controls.try_recv() else {
-            panic!("the monitor should hear the pick");
-        };
-        assert_eq!(pick, "fra");
-        assert_eq!(ips.len(), 2);
-        run(&mut session, "set pick fra").unwrap();
-        session.relays(pops());
-        assert!(controls.try_recv().is_err(), "nothing changed");
-        run(&mut session, "clear pick").unwrap();
-        let Ok(Control::Targets { pick, ips }) = controls.try_recv() else {
-            panic!("the monitor should hear the clear");
-        };
-        assert!(pick.is_empty() && ips.is_empty());
-    }
-
-    #[test]
-    fn the_console_can_open_without_starting_the_report() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set config report_on_open off").unwrap();
-        run(&mut session, "toggle console").unwrap();
-        assert!(session.report.is_none());
-        assert!(!firewall.0.watching.load(Ordering::Relaxed));
-    }
-
-    fn changed_relays() -> Pops {
-        let mut changed = pops();
-        changed.remove("waw");
-        changed
-    }
-
-    #[test]
-    fn hold_in_game_delays_a_background_rewrite_until_the_game_closes() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set config hold_in_game on").unwrap();
-        run(&mut session, "set pick fra").unwrap();
-        session.game_running = || true;
-        session.relays(changed_relays());
-        assert_eq!(writes(&firewall), 1, "held while the game runs");
-        session.game_running = || false;
-        session.relays(changed_relays());
-        assert_eq!(writes(&firewall), 2, "applied once it's closed");
-    }
-
-    #[test]
-    fn hold_in_game_never_delays_a_pick() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set config hold_in_game on").unwrap();
-        session.game_running = || true;
-        run(&mut session, "set pick fra").unwrap();
-        run(&mut session, "set pick waw").unwrap();
-        assert_eq!(writes(&firewall), 2);
-        run(&mut session, "clear pick").unwrap();
-        assert_eq!(firewall.stamp(), None);
-    }
-
-    #[test]
-    fn hold_in_game_still_repairs_missing_filters() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set config hold_in_game on").unwrap();
-        run(&mut session, "set pick fra").unwrap();
-        session.game_running = || true;
-        firewall.clear().unwrap();
-        session.relays(pops());
-        assert!(firewall.stamp().is_some(), "the block must come back");
-    }
-
-    #[test]
-    fn hold_in_game_off_ignores_the_game() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        session.game_running = || true;
-        session.relays(changed_relays());
-        assert_eq!(writes(&firewall), 2);
-    }
-
-    #[test]
-    fn quit_can_clear_the_block_first() {
-        let (mut session, firewall, host, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        run(&mut session, "set config clear_on_exit on").unwrap();
-        run(&mut session, "quit").unwrap();
-        assert_eq!(firewall.stamp(), None);
-        assert!(host.quit.load(Ordering::Relaxed));
-    }
-
-    #[test]
-    fn quit_leaves_the_block_by_default() {
-        let (mut session, firewall, host, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        run(&mut session, "quit").unwrap();
-        assert!(firewall.stamp().is_some());
-        assert!(host.quit.load(Ordering::Relaxed));
-    }
-
-    #[test]
-    fn analyze_log_reports_on_the_configured_file() {
-        let (mut session, _, _, _wake) = session();
-        let path = std::env::temp_dir().join(format!("dl-conn-rs-log-{}.log", std::process::id()));
-        std::fs::write(
-            &path,
-            "11/05 18:46:43 [SteamNetSockets] [#1 SDR server vport 0] Selecting fra#1 (1.1.1.1:1) as primary.  (Ping = 40 = 39+1+0 (front+interior+remote).  Rank=1 Score=1)\n",
-        )
-        .unwrap();
-        session.settings.log_path = Some(path.display().to_string());
-        session.pick = "fra".to_string();
-        let Output::Lines(lines) = run(&mut session, "analyze log").unwrap() else {
-            panic!();
-        };
-        std::fs::remove_file(&path).unwrap();
-        assert!(
-            lines
-                .join("\n")
-                .contains("Primary relay fra#1 is on your pick")
-        );
-    }
-
-    #[test]
-    fn analyze_log_explains_a_missing_file() {
-        let (mut session, _, _, _wake) = session();
-        session.settings.log_path = Some(r"Z:\no\such\console.log".to_string());
-        let error = run(&mut session, "analyze log").unwrap_err();
-        assert!(error.contains(r"Z:\no\such\console.log"), "{error}");
-    }
-
-    #[test]
-    fn the_guide_is_a_command() {
-        let (mut session, _, _, _wake) = session();
-        let Output::Lines(lines) = run(&mut session, "show guide").unwrap() else {
-            panic!();
-        };
-        assert!(lines.join("\n").contains("CUSTOM GAME"));
-    }
-
-    #[test]
-    fn changing_the_pick_drops_the_old_direct_figure() {
-        let (mut session, _, _, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        session.monitor.direct = Direct::Ms(40);
-        run(&mut session, "set pick fra").unwrap();
-        assert_eq!(
-            session.monitor.direct,
-            Direct::Ms(40),
-            "same pick, still true"
-        );
-        run(&mut session, "set pick waw").unwrap();
-        assert_eq!(session.monitor.direct, Direct::Waiting);
-        session.monitor.direct = Direct::Ms(40);
-        run(&mut session, "clear pick").unwrap();
-        assert_eq!(session.monitor.direct, Direct::NoPick);
-    }
-
-    #[test]
-    fn status_carries_the_counters() {
-        let (mut session, _, _, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        session.monitor.direct = Direct::Ms(40);
-        let status = session.status();
-        assert_eq!(status.monitor.direct, Direct::Ms(40));
-        let lines = Output::Status(Box::new(status)).render();
-        assert!(lines.iter().any(|line| line.starts_with("Direct: 40 ms")));
-        assert!(lines.iter().any(|line| line.starts_with("Game:")));
-    }
-
-    /// What the monitor reports while the game's log shows a connection on `site`.
-    fn playing(state: RouteState, site: &str, game: bool) -> Monitor {
-        Monitor {
-            game,
-            game_log: if game {
-                GameLog::Writing
-            } else {
-                GameLog::NoGame
-            },
-            log_found: true,
-            route: Some(analysis::Route {
-                site: site.to_string(),
-                ms: 120,
-                at: "18:46".to_string(),
-                state,
-            }),
-            ..Monitor::default()
-        }
-    }
-
-    #[test]
-    fn a_pick_that_would_cut_the_match_waits_for_it_to_end() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        session.monitor_changed(playing(RouteState::InMatch, "fra", true));
-        let Output::Status(status) = run(&mut session, "set pick waw").unwrap() else {
-            panic!();
-        };
-        assert_eq!(writes(&firewall), 1, "the match's relays stay open");
-        assert_eq!(session.pick, "fra");
-        assert_eq!(status.pending.as_deref(), Some("waw"));
-        assert_eq!(status.hold_chip().unwrap().value, "waw after match");
-
-        session.monitor_changed(playing(RouteState::InMatch, "fra", true));
-        assert_eq!(writes(&firewall), 1, "still in the match");
-        session.monitor_changed(playing(RouteState::LastMatch, "fra", true));
-        assert_eq!(session.pick, "waw");
-        assert_eq!(session.pending, None);
-        assert!(firewall.stamp().unwrap().starts_with("waw "));
-    }
-
-    #[test]
-    fn a_pick_that_keeps_the_match_open_applies_at_once() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        session.monitor_changed(playing(RouteState::InMatch, "fra", true));
-        run(&mut session, "set pick waw --backup fra").unwrap();
-        assert!(firewall.stamp().unwrap().starts_with("waw+fra "));
-        assert_eq!(session.pending, None);
-    }
-
-    #[test]
-    fn now_switches_mid_match() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        session.monitor_changed(playing(RouteState::InMatch, "fra", true));
-        run(&mut session, "set pick waw --now").unwrap();
-        assert!(firewall.stamp().unwrap().starts_with("waw "));
-    }
-
-    #[test]
-    fn clearing_never_waits_and_drops_a_waiting_pick() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        session.monitor_changed(playing(RouteState::InMatch, "fra", true));
-        run(&mut session, "set pick waw").unwrap();
-        run(&mut session, "clear pick").unwrap();
-        assert_eq!(firewall.stamp(), None);
-        assert_eq!(session.pending, None);
-    }
-
-    #[test]
-    fn clear_pending_keeps_the_current_pick() {
-        let (mut session, firewall, _, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        session.monitor_changed(playing(RouteState::InMatch, "fra", true));
-        run(&mut session, "set pick waw").unwrap();
-        let output = run(&mut session, "clear pending").unwrap();
-        assert!(output.render()[0].contains("waw won't be picked"));
-        session.monitor_changed(playing(RouteState::LastMatch, "fra", true));
-        assert_eq!(session.pick, "fra");
-        assert_eq!(writes(&firewall), 1);
-        let output = run(&mut session, "clear pending").unwrap();
-        assert_eq!(output.render(), ["no pick is waiting"]);
-    }
-
-    #[test]
-    fn picking_the_current_server_again_drops_a_waiting_pick() {
-        let (mut session, _, _, _wake) = session();
-        run(&mut session, "set pick fra").unwrap();
-        session.monitor_changed(playing(RouteState::InMatch, "fra", true));
-        run(&mut session, "set pick waw").unwrap();
-        run(&mut session, "set pick fra").unwrap();
-        assert_eq!(session.pending, None);
-    }
-
-    #[test]
-    fn only_a_live_match_makes_a_pick_wait() {
-        for monitor in [
-            playing(RouteState::InLobby, "fra", true),
-            playing(RouteState::LastMatch, "fra", true),
-            playing(RouteState::InMatch, "fra", false),
-            Monitor {
-                game_log: GameLog::Silent,
-                ..playing(RouteState::InMatch, "fra", true)
-            },
-            Monitor::default(),
-        ] {
-            let (mut session, firewall, _, _wake) = session();
-            run(&mut session, "set pick fra").unwrap();
-            session.monitor_changed(monitor.clone());
-            run(&mut session, "set pick waw").unwrap();
-            assert!(
-                firewall.stamp().unwrap().starts_with("waw "),
-                "{monitor:?} should switch at once"
-            );
-        }
-    }
-
-    #[test]
-    fn status_says_when_the_game_needs_to_measure_again() {
-        let (mut session, _, _, _wake) = session();
-        run(&mut session, "set pick waw").unwrap();
-        let mut monitor = playing(RouteState::Measured, "fra", true);
-        monitor.table = vec![
-            analysis::PingEntry {
-                site: "fra".to_string(),
-                direct: Some(40),
-                via: None,
-                penalty: 0,
-            },
-            analysis::PingEntry {
-                site: "waw".to_string(),
-                direct: None,
-                via: Some(60),
-                penalty: 0,
-            },
-        ];
-        session.monitor_changed(monitor.clone());
-        let status = session.status();
-        assert_eq!(status.view, GameView::Stale);
-        assert_eq!(status.hold_chip().unwrap().value, "Restart game");
-        assert!(
-            Output::Status(Box::new(status))
-                .render()
-                .iter()
-                .any(|line| line.starts_with("Connection Hold: Restart game."))
-        );
-
-        run(&mut session, "set pick fra").unwrap();
-        let status = session.status();
-        assert_eq!(status.view, GameView::Ready { ms: 40 });
-        assert_eq!(status.hold_chip().unwrap().value, "Ready");
-    }
-
-    #[test]
-    fn quit_asks_the_host_to_close() {
-        let (mut session, _, host, _wake) = session();
-        run(&mut session, "quit").unwrap();
-        assert!(host.quit.load(Ordering::Relaxed));
-    }
-
-    #[test]
-    fn completion_servers_follow_the_relay_list() {
-        let (session, _, _, _wake) = session();
-        let servers = session.servers.lock().unwrap();
-        assert_eq!(servers.len(), 3);
-        assert!(servers.contains(&("fra".to_string(), "Frankfurt (Germany)".to_string())));
-    }
-}
+mod tests;

@@ -31,16 +31,7 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::core::{GUID, PCWSTR, PWSTR};
 use windows_sys::w;
 
-const WATCHED: [&str; 8] = [
-    "deadlock.exe",
-    "project8.exe",
-    "cs2.exe",
-    "dota2.exe",
-    "hl2.exe",
-    "tf_win64.exe",
-    "steam.exe",
-    "exitlag.exe",
-];
+const EXITLAG: &str = "exitlag.exe";
 /// Games whose relay traffic dl-conn-rs affects. A running one means a match may be live.
 const GAMES: [&str; 6] = [
     "deadlock.exe",
@@ -50,6 +41,8 @@ const GAMES: [&str; 6] = [
     "hl2.exe",
     "tf_win64.exe",
 ];
+/// Listed in a report beside the games.
+const ALSO_WATCHED: [&str; 2] = ["steam.exe", EXITLAG];
 /// Deadlock's Steam app id, whose manifest names its real install folder.
 const DEADLOCK_APP: &str = "1422450";
 const DEADLOCK_FOLDER: &str = "Deadlock";
@@ -58,9 +51,9 @@ const LOG_IN_GAME: &str = r"game\citadel\console.log";
 #[cfg(any(test, feature = "test-hooks"))]
 const DATA_DIR_OVERRIDE: &str = "DL_CONN_RS_DATA_DIR";
 const APP_FOLDER: &str = "dl-conn-rs";
-/// The end of the log holds the current session, and this keeps a forgotten log from stalling
-/// commands while it's read.
-const MAX_LOG_BYTES: u64 = 16 << 20;
+/// The end of the log holds the current session, and this keeps a forgotten log from taking long
+/// to read.
+pub const MAX_LOG_BYTES: u64 = 16 << 20;
 const PING_TIMEOUT_MS: u32 = 800;
 const IP_REQ_TIMED_OUT: u32 = 11010;
 /// Same size as ping.exe's default payload.
@@ -165,7 +158,10 @@ pub fn processes() -> String {
     };
     let found: Vec<String> = running
         .iter()
-        .filter(|(name, _)| WATCHED.contains(&name.to_lowercase().as_str()))
+        .filter(|(name, _)| {
+            let name = name.to_lowercase();
+            GAMES.contains(&name.as_str()) || ALSO_WATCHED.contains(&name.as_str())
+        })
         .map(|(name, id)| format!("{name}#{id}"))
         .collect();
     if found.is_empty() {
@@ -184,21 +180,13 @@ pub fn exitlag_and_game_running() -> (bool, bool) {
         .map(|(name, _)| name.to_lowercase())
         .collect();
     (
-        names.iter().any(|name| name == "exitlag.exe"),
+        names.iter().any(|name| name == EXITLAG),
         names.iter().any(|name| GAMES.contains(&name.as_str())),
     )
 }
 
 pub fn game_running() -> bool {
-    any_running(&GAMES)
-}
-
-fn any_running(names: &[&str]) -> bool {
-    running().is_some_and(|running| {
-        running
-            .iter()
-            .any(|(name, _)| names.contains(&name.to_lowercase().as_str()))
-    })
+    exitlag_and_game_running().1
 }
 
 /// Every running process's name and id.

@@ -83,7 +83,6 @@ pub struct Lost {
 /// The game's closing statistics for a connection, from this PC's side unless named otherwise.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Summary {
-    pub data_center: Option<String>,
     pub sent: Option<String>,
     pub received: Option<String>,
     pub dropped: Option<(String, String)>,
@@ -101,7 +100,6 @@ pub struct Connection {
     pub id: String,
     pub start: Option<String>,
     pub end: Option<String>,
-    pub connected: bool,
     pub match_id: Option<String>,
     pub selected: Vec<Selected>,
     pub lost: Vec<Lost>,
@@ -454,9 +452,7 @@ impl Log {
             }
             return;
         }
-        if let Some(rest) = text.strip_prefix("Remote host is in data center '") {
-            summary.data_center = rest.split('\'').next().map(str::to_string);
-        } else if text.starts_with("Rate stats received") {
+        if text.starts_with("Rate stats received") {
             state.part = Part::RemoteRate;
         } else if text.starts_with("Lifetime stats received") {
             state.part = Part::RemoteLifetime;
@@ -546,9 +542,7 @@ impl Log {
         if is_new {
             conn.match_id = pending_match.take();
         }
-        if line.body == "connected" {
-            conn.connected = true;
-        } else if let Some(selected) = parse_selected(at, line.body) {
+        if let Some(selected) = parse_selected(at, line.body) {
             conn.selected.push(selected);
         } else if let Some(lost) = parse_lost(at, line.body) {
             conn.lost.push(lost);
@@ -819,12 +813,7 @@ fn percent(pair: &(String, String)) -> f32 {
 }
 
 fn open_sites(context: &Context) -> Vec<&str> {
-    if context.pick.is_empty() {
-        return Vec::new();
-    }
-    std::iter::once(context.pick.as_str())
-        .chain(context.backup.as_deref())
-        .collect()
+    crate::sdr::open_sites(&context.pick, context.backup.as_deref())
 }
 
 fn pick_findings(log: &Log, context: &Context, found: &mut Vec<Finding>) {
@@ -1500,7 +1489,6 @@ mod tests {
         assert_eq!(log.connections.len(), 1, "only SDR connections count");
         let conn = &log.connections[0];
         assert_eq!(conn.match_id.as_deref(), Some("131771756"));
-        assert!(conn.connected);
         let primary = conn.primary().unwrap();
         assert_eq!(primary.relay, "sgp#276");
         assert_eq!(primary.address, "103.10.124.121:27060");
@@ -1517,7 +1505,6 @@ mod tests {
     #[test]
     fn parses_the_closing_statistics_from_this_pc_not_the_remote() {
         let summary = parse(SESSION).connections[0].summary.clone();
-        assert_eq!(summary.data_center.as_deref(), Some("sgp"));
         assert_eq!(summary.sent.as_deref(), Some("24,762"));
         assert_eq!(summary.received.as_deref(), Some("27,823"));
         assert_eq!(

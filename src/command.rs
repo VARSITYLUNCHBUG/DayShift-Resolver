@@ -281,7 +281,7 @@ static COMMANDS: &[Spec] = &[
         verb: "toggle",
         noun: "console",
         params: &[],
-        summary: "Open or close the console page, and its report with it",
+        summary: "Open or close the console page. Closing it stops the report",
         build: |_| Ok(Command::ToggleConsole),
     },
     Spec {
