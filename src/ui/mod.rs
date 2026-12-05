@@ -26,7 +26,9 @@ use std::time::Duration;
 use windows_sys::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, RECT, WPARAM,
 };
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::LibraryLoader::{
+    GetModuleHandleW, LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories,
+};
 use windows_sys::Win32::System::Threading::{
     CreateEventW, CreateMutexW, INFINITE, OpenEventW, SetEvent, WaitForSingleObject,
 };
@@ -305,7 +307,14 @@ fn open_window(firewall: impl Firewall) {
     }
 }
 
+/// DLLs asked for by name while running come only from System32, so a file planted beside this
+/// elevated exe, in a downloads folder say, is never loaded.
+fn load_dlls_from_system32_only() {
+    unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
+}
+
 pub fn run() {
+    load_dlls_from_system32_only();
     install_panic_handler();
     unsafe {
         // Filters are machine-wide, so two copies anywhere on this PC would fight over them.
@@ -365,6 +374,8 @@ mod adapter_tests {
     #[test]
     #[ignore = "opens the real window on the main thread; run with --test-threads=1"]
     fn window_with_a_fake_firewall() {
+        // As the app does, so the window checks cover loading the renderers this way.
+        load_dlls_from_system32_only();
         if let Some(folder) = crate::diag::data_dir() {
             log::to_file(folder.join("dl-conn-rs.log"));
         }

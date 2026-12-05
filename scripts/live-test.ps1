@@ -1,7 +1,7 @@
 # Elevated end-to-end test: real WFP filters, real relays and the real app. It drives the window through
 # posted keys and UI Automation, reads the window title and the app's log file, and uses the real mouse
 # near the end. It switches picks, so don't run it during a match. Run from an admin shell after building:
-#   cargo test --no-run; cargo build --release
+#   cargo test --no-run; cargo build --release --features test-hooks
 #   powershell -ExecutionPolicy Bypass -File scripts\live-test.ps1 -TestExe <target\debug\deps\dl_conn_rs-*.exe> -AppExe <target\release\dl-conn-rs.exe> -OutDir <dir>
 param(
     [Parameter(Mandatory)][string]$TestExe,
@@ -9,6 +9,10 @@ param(
     [Parameter(Mandatory)][string]$AppExe
 )
 $ErrorActionPreference = 'Stop'
+# Without test hooks the app would ignore the throwaway data folder and use the real settings.
+if (-not [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($AppExe)).Contains('DL_CONN_RS_DATA_DIR')) {
+    throw 'build the app with: cargo build --release --features test-hooks'
+}
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
 # Settings and the log stay in the output folder, away from the real ones.

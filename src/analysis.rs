@@ -261,7 +261,7 @@ fn parse_lost(at: &str, body: &str) -> Option<Lost> {
         at: at.to_string(),
         role: role.to_string(),
         relay: relay.to_string(),
-        reason: reason.trim().to_string(),
+        reason: scrub(reason),
     })
 }
 
@@ -342,6 +342,20 @@ fn close_reason(body: &str) -> String {
 
 fn is_closed(body: &str) -> bool {
     body.starts_with("closed") || body.starts_with("problem detected")
+}
+
+/// A path with the user's own folder written as `%USERPROFILE%`.
+pub fn hide_home(path: &str, home: &str) -> String {
+    let inside = !home.is_empty()
+        && path
+            .get(..home.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(home))
+        && path[home.len()..].starts_with(['\\', '/']);
+    if inside {
+        format!("%USERPROFILE%{}", &path[home.len()..])
+    } else {
+        path.to_string()
+    }
 }
 
 /// Removes anything that could identify a player from text kept for the report.
@@ -494,8 +508,7 @@ impl Log {
                 .unwrap_or_default()
                 .trim_end_matches(['.', ' '])
                 .trim();
-            self.fetch_failures
-                .push((at.to_string(), reason.to_string()));
+            self.fetch_failures.push((at.to_string(), scrub(reason)));
         } else if let Some(rest) = text.strip_prefix("SDR RelayNetworkStatus:") {
             let status = rest.split(" (").next().unwrap_or_default();
             self.network = Some(status.split_whitespace().collect::<Vec<_>>().join(" "));
@@ -541,7 +554,7 @@ impl Log {
             conn.lost.push(lost);
         } else if is_closed(line.body) {
             conn.end = Some(at.to_string());
-            conn.end_reason = Some(close_reason(line.body));
+            conn.end_reason = Some(scrub(&close_reason(line.body)));
         } else if line.body.starts_with("Switch") {
             conn.events.push((at.to_string(), scrub(line.body)));
         }
@@ -1814,6 +1827,24 @@ mod tests {
         route.feed("11/05 19:10:00 [SteamNetSockets] Ping location: sgp=99+12/100+12");
         let now = route.current("sgp").unwrap();
         assert_eq!((now.ms, now.state), (99, RouteState::Measured));
+    }
+
+    #[test]
+    fn a_report_path_never_names_the_user() {
+        let home = r"C:\Users\someone";
+        assert_eq!(
+            hide_home(r"c:\users\Someone\Steam\console.log", home),
+            r"%USERPROFILE%\Steam\console.log"
+        );
+        assert_eq!(
+            hide_home(r"D:\Games\console.log", home),
+            r"D:\Games\console.log"
+        );
+        assert_eq!(
+            hide_home(r"C:\Users\someoneelse\a", home),
+            r"C:\Users\someoneelse\a"
+        );
+        assert_eq!(hide_home(r"C:\x", ""), r"C:\x");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Builds the release files to give to other people: the exe with build paths removed, its MD5 and
 # SHA-256 hashes, the licence and crate notices, and a source zip of the committed tree. The exe is
-# signed if a certificate is set up. Nothing is uploaded.
+# signed if a certificate is set up. Nothing is uploaded. It refuses to build from uncommitted changes.
 #   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 [-OutDir dist]
 # To sign, set DL_CONN_RS_SIGN_THUMBPRINT to a certificate's thumbprint in your Windows certificate store.
 # Never put a key or password in this repo.
@@ -12,6 +12,21 @@ $ErrorActionPreference = 'Stop'
 $env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location $root
+
+# Otherwise the exe and the source zip given with it could differ.
+if (-not $BuildOnly -and (git status --porcelain)) {
+    Write-Output 'There are uncommitted changes. Commit them, then build the release.'
+    exit 1
+}
+
+$fresh = Join-Path $root 'target\notices.txt'
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\notices.ps1') -OutFile $fresh | Out-Null
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$committed = Join-Path $root 'assets\THIRD_PARTY_NOTICES.txt'
+if ((Get-FileHash $fresh).Hash -ne (Get-FileHash $committed).Hash) {
+    Write-Output 'assets\THIRD_PARTY_NOTICES.txt is out of date. Run scripts\notices.ps1.'
+    exit 1
+}
 
 $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
 $rustupHome = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $env:USERPROFILE '.rustup' }
@@ -36,32 +51,22 @@ if ($leaks) {
     Write-Output "The exe contains machine paths: $($leaks -join ', ')"
     exit 1
 }
+# The live tests build with test-hooks into the same crate. That must never be what ships.
+if ($text.Contains('DL_CONN_RS_DATA_DIR')) {
+    Write-Output 'The exe was built with test hooks.'
+    exit 1
+}
 Write-Output ("{0}: {1:N1} MB, no machine paths" -f $exe, ((Get-Item $exe).Length / 1MB))
 if ($BuildOnly) { exit 0 }
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
+# Only this script's own files are removed, so an old release can't be uploaded with a new one.
+Get-ChildItem $OutDir -File | Where-Object {
+    $_.Name -match '^(dl-conn-rs(\.exe(\.md5|\.sha256)?|-[\d.]+-source\.zip)|THIRD_PARTY_NOTICES\.txt|LICENSE\.txt)$'
+} | Remove-Item -Force
 $out = Join-Path $OutDir 'dl-conn-rs.exe'
 Copy-Item $exe $out -Force
-
-# Every crate in the exe and its licence, as their licences require.
-$metadata = cargo metadata --locked --format-version 1 --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json
-$node = $metadata.resolve.nodes
-$normal = @{}
-$pending = New-Object System.Collections.Queue
-$pending.Enqueue($metadata.resolve.root)
-while ($pending.Count) {
-    $id = $pending.Dequeue()
-    if ($normal[$id]) { continue }
-    $normal[$id] = $true
-    foreach ($dependency in ($node | Where-Object { $_.id -eq $id }).deps) {
-        if ($dependency.dep_kinds | Where-Object { -not $_.kind }) { $pending.Enqueue($dependency.pkg) }
-    }
-}
-$notices = @('dl-conn-rs uses these open source crates, under these licences:', '')
-$metadata.packages | Where-Object { $normal[$_.id] -and $_.name -ne 'dl-conn-rs' } | Sort-Object name, version | ForEach-Object {
-    $notices += "$($_.name) $($_.version): $($_.license)"
-}
-Set-Content (Join-Path $OutDir 'THIRD_PARTY_NOTICES.txt') $notices -Encoding ASCII
+Copy-Item $committed (Join-Path $OutDir 'THIRD_PARTY_NOTICES.txt') -Force
 
 if ($env:DL_CONN_RS_SIGN_THUMBPRINT) {
     $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
@@ -79,8 +84,8 @@ foreach ($algorithm in 'MD5', 'SHA256') {
 }
 
 Copy-Item (Join-Path $root 'LICENSE') (Join-Path $OutDir 'LICENSE.txt') -Force
-$version = ($metadata.packages | Where-Object { $_.name -eq 'dl-conn-rs' }).version
-if (git status --porcelain) { Write-Output 'Note: uncommitted changes are not in the source zip.' }
+$metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+$version = $metadata.packages[0].version
 $source = Join-Path $OutDir "dl-conn-rs-$version-source.zip"
 git archive --format=zip --prefix="dl-conn-rs-$version/" -o $source HEAD
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

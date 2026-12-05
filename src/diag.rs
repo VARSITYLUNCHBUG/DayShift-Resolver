@@ -5,7 +5,6 @@ use crate::from_wide;
 use crate::sdr::{Pops, blocklist};
 use crate::wfp::DROPS;
 use std::collections::BTreeMap;
-use std::env;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom};
@@ -27,7 +26,7 @@ use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW,
 };
 use windows_sys::Win32::UI::Shell::{
-    FOLDERID_LocalAppData, FOLDERID_ProgramFilesX86, SHGetKnownFolderPath,
+    FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_ProgramFilesX86, SHGetKnownFolderPath,
 };
 use windows_sys::core::{GUID, PCWSTR, PWSTR};
 use windows_sys::w;
@@ -56,6 +55,7 @@ const DEADLOCK_APP: &str = "1422450";
 const DEADLOCK_FOLDER: &str = "Deadlock";
 const LOG_IN_GAME: &str = r"game\citadel\console.log";
 /// Lets tests keep their settings and logs away from the real ones.
+#[cfg(any(test, feature = "test-hooks"))]
 const DATA_DIR_OVERRIDE: &str = "DL_CONN_RS_DATA_DIR";
 const APP_FOLDER: &str = "dl-conn-rs";
 /// The end of the log holds the current session, and this keeps a forgotten log from stalling
@@ -248,7 +248,8 @@ fn known_folder(id: &GUID) -> Option<PathBuf> {
 /// Where this app keeps its settings and log. `None` if Windows doesn't say, and then settings
 /// last only for this session.
 pub fn data_dir() -> Option<PathBuf> {
-    if let Some(folder) = env::var_os(DATA_DIR_OVERRIDE) {
+    #[cfg(any(test, feature = "test-hooks"))]
+    if let Some(folder) = std::env::var_os(DATA_DIR_OVERRIDE) {
         return Some(PathBuf::from(folder));
     }
     known_folder(&FOLDERID_LocalAppData).map(|base| base.join(APP_FOLDER))
@@ -381,7 +382,12 @@ pub fn read_log(configured: Option<&str>) -> Result<(String, Context), String> {
     let mut raw = Vec::new();
     file.read_to_end(&mut raw).map_err(describe)?;
     let context = Context {
-        path: path.display().to_string(),
+        // The report gets copied to other people, so the user's name stays out of it.
+        path: analysis::hide_home(
+            &path.display().to_string(),
+            &known_folder(&FOLDERID_Profile)
+                .map_or_else(String::new, |home| home.display().to_string()),
+        ),
         bytes,
         truncated: start > 0,
         age_secs: metadata

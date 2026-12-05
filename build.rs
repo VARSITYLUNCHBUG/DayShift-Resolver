@@ -22,6 +22,8 @@ fn resource_script(icon: &str) -> String {
          FILESUBTYPE VFT2_UNKNOWN\nBEGIN\nBLOCK \"StringFileInfo\"\nBEGIN\nBLOCK \"040904B0\"\nBEGIN\n",
     );
     for (name, value) in [
+        ("CompanyName", "VARSITYLUNCHBUG"),
+        ("LegalCopyright", "Copyright (c) 2026 VARSITYLUNCHBUG"),
         ("FileDescription", "dl-conn-rs Steam relay picker"),
         ("FileVersion", version.as_str()),
         ("InternalName", "dl-conn-rs"),
@@ -47,11 +49,13 @@ fn main() {
     println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{dir}/app.manifest");
     println!("cargo:rustc-link-arg-bins=/SUBSYSTEM:WINDOWS,10.0");
     println!("cargo:rustc-link-arg-bins=/OSVERSION:10.0");
+    // The exe runs as administrator, so its DLLs load only from System32, never from beside it.
+    println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
 
     let script = Path::new(&var("OUT_DIR").unwrap()).join("dl-conn-rs.rc");
     let icon = Path::new(&dir).join("assets").join("dl-conn-rs.ico");
     fs::write(&script, resource_script(&icon.display().to_string())).unwrap();
     embed_resource::compile(&script, embed_resource::NONE)
-        .manifest_optional()
+        .manifest_required()
         .unwrap();
 }

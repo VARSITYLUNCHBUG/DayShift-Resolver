@@ -1,6 +1,6 @@
 # Runs game-shaped traffic through dl-conn-rs and counts what really reaches the network card with the
 # built-in pktmon, so the result doesn't depend on dl-conn-rs's own reports. Run from an admin shell:
-#   cargo build --release --example loadsim; cargo build --release
+#   cargo build --release --example loadsim; cargo build --release --features test-hooks
 #   powershell -ExecutionPolicy Bypass -File scripts\load-sim.ps1 -SimExe <target\release\examples\loadsim.exe> -AppExe <target\release\dl-conn-rs.exe> -TestExe <target\debug\deps\dl_conn_rs-*.exe> -OutDir <dir>
 # To test ExitLag with a real game, boost and run it first, stay out of a match, then add
 #   -Scenario game -ExeName deadlock.exe -Pick sgp
@@ -18,6 +18,10 @@ param(
     [int]$Warmup = 0
 )
 $ErrorActionPreference = 'Stop'
+# Without test hooks the app would ignore the throwaway data folder and use the real settings.
+if (-not [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($AppExe)).Contains('DL_CONN_RS_DATA_DIR')) {
+    throw 'build the app with: cargo build --release --features test-hooks'
+}
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
 # Settings and the log stay in the output folder, away from the real ones.

@@ -4,6 +4,8 @@ version = "0.2.1"
 edition = "2024"
 publish = false
 license = "MIT"
+# What releases are built and tested with.
+rust-version = "1.99"
 repository = "https://github.com/VARSITYLUNCHBUG/dl-conn-rs"
 
 # The bin carries the admin manifest, so it must not be run as a test harness.
@@ -11,6 +13,10 @@ repository = "https://github.com/VARSITYLUNCHBUG/dl-conn-rs"
 name = "dl-conn-rs"
 path = "src/main.rs"
 test = false
+
+[features]
+# Lets the live test scripts point a release build at a throwaway data folder. Never in a release.
+test-hooks = []
 
 [dependencies]
 miniserde = "0.1"
