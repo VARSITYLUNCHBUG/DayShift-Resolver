@@ -48,6 +48,7 @@ down what you ran it on.
 - [ ] The release is marked latest, so `releases/latest/download/update.txt` resolves.
 - [ ] The README banner and screenshots render from `docs/wiki/images/`.
 - [ ] The wiki Home, Installation, First run and The window links all open.
+- [ ] The repository social preview is uploaded from `docs/social-preview.png` (1280x640).
 
 ## Windows versions
 

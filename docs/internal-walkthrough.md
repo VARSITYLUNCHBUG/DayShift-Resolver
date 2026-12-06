@@ -248,8 +248,9 @@ This writes to `dist`:
 4. Upload every file to the GitHub release. `update.txt`, `update.sig` and the exe must keep those
    exact names, because the updater fetches `releases/latest/download/...`.
 5. Publish the wiki: `powershell -ExecutionPolicy Bypass -File scripts\publish-wiki.ps1`.
-6. Check the release page and the wiki links.
-7. Test an update from the previous version before announcing.
+6. Upload `docs/social-preview.png` (1280x640) under the repository's **Settings > Social preview**.
+7. Check the release page and the wiki links.
+8. Test an update from the previous version before announcing.
 
 `docs/release-checklist.md` lists what only a person can check: real Windows versions, scaling,
 sleep/resume, a real reboot and real matches.
