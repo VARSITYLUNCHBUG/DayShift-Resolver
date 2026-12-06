@@ -8,7 +8,7 @@ welcome and taken seriously.
 Please do not open a public issue for a security problem. Use GitHub's private vulnerability
 reporting:
 
-https://github.com/VARSITYLUNCHBUG/dl-conn-rs/security/advisories/new
+https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/security/advisories/new
 
 Include:
 
@@ -56,3 +56,4 @@ Out of scope:
 - It has no telemetry, no account and no cloud sync.
 
 See the wiki's Privacy page for what is stored and sent.
+

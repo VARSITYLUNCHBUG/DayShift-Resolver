@@ -60,5 +60,6 @@ Clear the block, delete the exe and any update leftovers, and delete `%LOCALAPPD
 Restart the PC to clear any filter that is still on.
 
 **Where do I report a problem?**
-Open an [issue](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/issues) with your Windows version,
+Open an [issue](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/issues) with your Windows version,
 the app version, what you expected and what happened. Attach `dl-conn-rs.log` if you can.
+

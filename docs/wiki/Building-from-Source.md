@@ -11,7 +11,7 @@
 ## Build and run
 
 ```
-git clone https://github.com/VARSITYLUNCHBUG/dl-conn-rs.git
+git clone https://github.com/VARSITYLUNCHBUG/DayShift-Resolver.git
 cd dl-conn-rs
 cargo build --release
 ```
@@ -117,4 +117,5 @@ Run `git config core.hooksPath .githooks` once after cloning, so the commit mess
 `CLAUDE.md` holds the design rules and lessons learned from testing, `docs/internal-walkthrough.md`
 is the maintainer tour, and `docs/roadmap.md` lists planned work. Allowed crates are `windows-sys`,
 `miniserde`, `eframe` and `wgpu`. UI text must be plain ASCII.
+
 

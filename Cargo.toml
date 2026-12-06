@@ -1,12 +1,12 @@
 [package]
 name = "dl-conn-rs"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2024"
 publish = false
 license = "MIT"
 # What releases are built and tested with.
 rust-version = "1.99"
-repository = "https://github.com/VARSITYLUNCHBUG/dl-conn-rs"
+repository = "https://github.com/VARSITYLUNCHBUG/DayShift-Resolver"
 
 # The bin carries the admin manifest, so it must not be run as a test harness.
 [[bin]]
@@ -67,4 +67,6 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+
 

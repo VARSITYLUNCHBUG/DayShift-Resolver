@@ -11,7 +11,7 @@ Windows 7, 8.1 and Windows on ARM are not supported.
 
 ## Download
 
-Open the [latest release](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/releases/latest). Each
+Open the [latest release](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/releases/latest). Each
 release has these files:
 
 | File | What it is |
@@ -83,3 +83,4 @@ DayShift Resolver writes nothing else: no registry keys, no services and no save
 
 If you run the app as a standard user by entering an administrator's password, the folder is in
 that administrator's profile instead.
+

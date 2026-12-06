@@ -56,6 +56,7 @@ Restart the PC to drop any filter that is still active.
 
 ## Reporting a security problem
 
-Please use the private reporting link in the [security policy](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/blob/main/SECURITY.md),
+Please use the private reporting link in the [security policy](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/blob/main/SECURITY.md),
 not a public issue.
+
 

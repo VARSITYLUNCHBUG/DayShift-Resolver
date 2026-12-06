@@ -65,7 +65,8 @@ throughout.
 
 ## Reporting a problem
 
-Open an [issue](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/issues) with your Windows version,
+Open an [issue](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/issues) with your Windows version,
 the app version from the exe's Properties, what you expected and what happened. Attach
 `dl-conn-rs.log` if you can, after checking it for anything you'd rather not share.
+
 

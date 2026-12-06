@@ -11,9 +11,9 @@ DayShift Resolver chooses which Steam relay servers your game can reach. Pick th
 and every other relay is blocked until you pick again or restart the PC. It works with or without
 ExitLag, and it never touches the game's files or memory.
 
-Full documentation is in the [wiki](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki).
-New users start at [Installation](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki/Installation),
-then [First run](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki/First-Run).
+Full documentation is in the [wiki](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/wiki).
+New users start at [Installation](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/wiki/Installation),
+then [First run](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/wiki/First-Run).
 
 <p align="center">
   <img src="docs/wiki/images/home-ready.png" width="47%" alt="Home showing the Direct and ExitLag pings">
@@ -41,7 +41,7 @@ Windows 7, 8.1 and Windows on ARM are not supported.
 
 ## Download and verify
 
-1. Open the [latest release](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/releases/latest).
+1. Open the [latest release](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/releases/latest).
 2. Download `DayShiftResolver.exe` and `DayShiftResolver.exe.md5`.
 3. In PowerShell, in the download folder:
 
@@ -159,13 +159,13 @@ shows a notice and a pill beside the logo. Nothing downloads until you choose **
 `install update` on Advanced. The app closes, the new exe starts itself, and the block stays on.
 
 An update is accepted only when its manifest carries a signature from one of the app's own keys,
-matches the exe's size and SHA-256, and names a higher version. See [Updates](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki/Updates).
+matches the exe's size and SHA-256, and names a higher version. See [Updates](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/wiki/Updates).
 
 ## Privacy and files
 
 Settings and a capped log are stored in `%LOCALAPPDATA%\dl-conn-rs`. The only network hosts the app
 asks are Steam's relay API and GitHub. There is no telemetry, no account and no cloud sync. See
-[Privacy](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki/Privacy).
+[Privacy](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/wiki/Privacy).
 
 An update may briefly leave `.new` and `.old` files beside the exe, and removes them on the next
 start. To remove the app, delete the exe, any leftover update files, and that data folder. Restart
@@ -176,34 +176,34 @@ the PC to clear any block.
 DayShift Resolver fetches Steam's relay lists, then adds one Windows Filtering Platform (WFP) filter
 for each relay site except your pick. Filters are checked once per connection, not per packet, and
 are not persistent, so Windows drops them at restart. A failed fetch or bad data never lifts a
-block. See [How blocking works](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki/How-Blocking-Works).
+block. See [How blocking works](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/wiki/How-Blocking-Works).
 
 ## Build from source
 
 Needs the Rust toolchain selected by `rust-toolchain.toml` and the Visual Studio C++ build tools.
 
 ```
-git clone https://github.com/VARSITYLUNCHBUG/dl-conn-rs.git
+git clone https://github.com/VARSITYLUNCHBUG/DayShift-Resolver.git
 cd dl-conn-rs
 cargo build --release
 ```
 
 The exe is `target\release\DayShiftResolver.exe`. Run the tests with `cargo test`. See
-[Building from source](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki/Building-from-Source)
+[Building from source](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/wiki/Building-from-Source)
 for the release build, update keys, checks and live tests.
 
 ## Documentation
 
-- [First run](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki/First-Run)
-- [Using DayShift Resolver](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki/Using-DayShift-Resolver)
-- [The window](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki/The-Window)
-- [Testing your setup](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki/Testing-Your-Setup)
-- [Settings](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki/Settings)
-- [Updates](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki/Updates)
-- [Console commands](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki/Console-Commands)
-- [FAQ](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki/FAQ)
-- [Troubleshooting](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki/Troubleshooting)
-- [Glossary](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki/Glossary)
+- [First run](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/wiki/First-Run)
+- [Using DayShift Resolver](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/wiki/Using-DayShift-Resolver)
+- [The window](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/wiki/The-Window)
+- [Testing your setup](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/wiki/Testing-Your-Setup)
+- [Settings](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/wiki/Settings)
+- [Updates](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/wiki/Updates)
+- [Console commands](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/wiki/Console-Commands)
+- [FAQ](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/wiki/FAQ)
+- [Troubleshooting](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/wiki/Troubleshooting)
+- [Glossary](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/wiki/Glossary)
 
 ## Security
 
@@ -215,3 +215,4 @@ WFP block are especially welcome.
 
 MIT. See [LICENSE](LICENSE). Third-party crate and font licences ship with each release in
 `THIRD_PARTY_NOTICES.txt`.
+

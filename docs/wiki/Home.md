@@ -31,10 +31,11 @@ It chooses which relays the game can reach. It does not make any route faster.
 - [ExitLag](ExitLag)
 - [Troubleshooting](Troubleshooting)
 - [Privacy](Privacy)
-- [Security policy](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/blob/main/SECURITY.md)
+- [Security policy](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/blob/main/SECURITY.md)
 - [Building from source](Building-from-Source)
 - [Release notes 1.0.0](Release-Notes-1.0.0)
 - [Release notes 1.0.1](Release-Notes-1.0.1)
+- [Release notes 1.0.2](Release-Notes-1.0.2)
 
 ## At a glance
 
@@ -51,3 +52,4 @@ It chooses which relays the game can reach. It does not make any route faster.
   <img src="images/home-ready.png" width="48%" alt="Home with Direct and ExitLag pings">
   <img src="images/advanced.png" width="48%" alt="Advanced with connection details and findings">
 </p>
+

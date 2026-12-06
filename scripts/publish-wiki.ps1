@@ -3,7 +3,7 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\publish-wiki.ps1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
-$url = 'https://github.com/VARSITYLUNCHBUG/dl-conn-rs.wiki.git'
+$url = 'https://github.com/VARSITYLUNCHBUG/DayShift-Resolver.wiki.git'
 $work = Join-Path ([IO.Path]::GetTempPath()) "dl-conn-rs-wiki-$PID"
 
 git clone --quiet $url $work
@@ -26,8 +26,9 @@ try {
     git -C $work -c user.name=$name -c user.email=$email commit --quiet -m 'Update wiki from docs/wiki'
     git -C $work push --quiet origin HEAD
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    Write-Output 'Wiki published: https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki'
+    Write-Output 'Wiki published: https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/wiki'
 } finally {
     Set-Location $root
     Remove-Item -Recurse -Force $work
 }
+

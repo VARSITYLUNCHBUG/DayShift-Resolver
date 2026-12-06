@@ -29,10 +29,11 @@ No user-facing screens or settings changed. The app is still unsigned, so SmartS
 ## Known limits
 
 - The app still runs as administrator and is distributed as an unsigned portable exe. See the
-  [security policy](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/blob/main/SECURITY.md).
+  [security policy](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/blob/main/SECURITY.md).
 - The updater still cannot fully protect a folder that other users can write. Put the exe somewhere
   only administrators can write.
 - A private lobby can still be hosted on a blocked server and fail to connect.
 
-See the [internal security review](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/blob/main/docs/internal-security-review.md)
+See the [internal security review](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/blob/main/docs/internal-security-review.md)
 for the full assessment and the remaining work.
+

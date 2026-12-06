@@ -35,7 +35,7 @@ and new builds can't run together.
 - **Overhead:** no per-packet work, and diagnostics only while requested. The one exception is the
   counters: one ping per `ping_every` while there's a pick, and a process check and log size check
   every 5 s. The window draws only on input or a change, so nothing may request a repaint every frame.
-- **Git:** `origin` is github.com/VARSITYLUNCHBUG/dl-conn-rs. Commit only when asked.
+- **Git:** `origin` is github.com/VARSITYLUNCHBUG/DayShift-Resolver. Commit only when asked.
   `.claude/hooks/guard-commands.js` blocks pushes from Claude sessions, so the user pushes by hand.
   This machine has no git identity, so pass
   `-c user.name=VARSITYLUNCHBUG -c user.email=100867870+VARSITYLUNCHBUG@users.noreply.github.com`.
@@ -248,3 +248,4 @@ whether the window's frame moved. It blacks out the screen, so never run it duri
   The script was rewritten for egui and hasn't been run since.
 - Untested: Windows 11, older Windows 10, a no-GPU machine, real reboot, sleep and resume, offline at startup, filters restoring themselves,
   whether a pick steers matchmaking, a pick different from ExitLag's server.
+

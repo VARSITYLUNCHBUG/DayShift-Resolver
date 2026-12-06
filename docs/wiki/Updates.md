@@ -32,10 +32,11 @@ and you can download the release by hand instead.
 ## Downloading by hand
 
 Close the app, replace the exe with the new one from the
-[latest release](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/releases/latest), and start it.
+[latest release](https://github.com/VARSITYLUNCHBUG/DayShift-Resolver/releases/latest), and start it.
 Settings and the active block carry over.
 
 ## Version 0.2.x
 
 Copies older than 1.0.0 don't have the updater, so download 1.0.0 by hand once. From then on the
 app can update itself.
+
