@@ -2,9 +2,10 @@
 
 Picks one Steam relay site and blocks the rest until reboot, with or without ExitLag. Rust, egui, one
 admin exe for Windows 10 and 11, and Server 2016 and later, x64. See `README.md` for what it does,
-`docs/roadmap.md` for what's next and `docs/release-checklist.md` before shipping. The exe and
-window are DayShift Resolver; the folder, crate, WFP names, log and `DL_CONN_RS_*` variables keep
-the old `dl-conn-rs` name, so old and new builds can't run together.
+`docs/roadmap.md` for what's next and `docs/release-checklist.md` before shipping. For the
+maintainer tour, read `docs/internal-walkthrough.md`. The exe and window are DayShift Resolver; the
+folder, crate, WFP names, log and `DL_CONN_RS_*` variables keep the old `dl-conn-rs` name, so old
+and new builds can't run together.
 
 ## Rules
 
@@ -64,12 +65,12 @@ window --- command lines --> command.rs parses --> session.rs --> wfp / sdr / di
 | `src/update_win.rs` | CNG signature checks and the exe swap |
 | `src/ui/mod.rs` | Starts the window, renderer choice, single instance, startup errors |
 | `src/ui/app.rs` | The window: header, screens, hotkeys, and results from the session |
-| `src/ui/home.rs` | Headline, picker, the one notice and the ping rows |
-| `src/ui/notice.rs` | Which notice Home shows, in order. Pure |
+| `src/ui/home.rs` | Headline, picker, Direct and Game pings, and the one notice |
+| `src/ui/notice.rs` | Which notice Home shows, in order, and the detail Advanced reads. Pure |
 | `src/ui/welcome.rs` | The three-step first run |
 | `src/ui/settings.rs` | Settings and About, in plain groups |
 | `src/ui/help.rs` | Help sections |
-| `src/ui/advanced.rs` | Findings, diagnostics and the console |
+| `src/ui/advanced.rs` | Connection details, findings, diagnostics, settings and the console |
 | `src/ui/picker.rs` | The searchable dropdown |
 | `src/ui/rows.rs` | What the dropdown lists and the title. Pure |
 | `src/ui/theme.rs` | Colours, type and spacing. Every colour comes from a `Palette` |

@@ -128,3 +128,8 @@ const assets = path.join(__dirname, '..', 'assets');
 fs.mkdirSync(assets, { recursive: true });
 fs.writeFileSync(path.join(assets, 'DayShiftResolver.ico'), Buffer.concat([directory, ...images]));
 fs.writeFileSync(path.join(assets, 'icon-64.rgba'), draw(64));
+
+// The same mark for the README and wiki.
+const brandDir = path.join(__dirname, '..', 'docs', 'wiki', 'images');
+fs.mkdirSync(brandDir, { recursive: true });
+fs.writeFileSync(path.join(brandDir, 'logo.png'), png(256, draw(256)));

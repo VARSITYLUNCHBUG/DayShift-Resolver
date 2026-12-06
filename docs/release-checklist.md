@@ -38,6 +38,16 @@ down what you ran it on.
 - [ ] Keyboard focus stays in the picker, the console and the first run.
 - [ ] No glyphs are missing with the embedded fonts; screenshot every screen in both themes.
 
+## Deploy
+
+- [ ] The release branch is pushed and reviewed.
+- [ ] `publish-wiki.ps1` has pushed `docs/wiki`, including `images/`.
+- [ ] The release attachments are `DayShiftResolver.exe`, both hashes, `update.txt`, `update.sig`,
+      `LICENSE.txt`, `THIRD_PARTY_NOTICES.txt` and the source zip.
+- [ ] The release is marked latest, so `releases/latest/download/update.txt` resolves.
+- [ ] The README banner and screenshots render from `docs/wiki/images/`.
+- [ ] The wiki Home, Installation, First run and The window links all open.
+
 ## Windows versions
 
 The target is Windows 10 and 11, and Server 2016 and later, x64 only. On each one you can reach, open

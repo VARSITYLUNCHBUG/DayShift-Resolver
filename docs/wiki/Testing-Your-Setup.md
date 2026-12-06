@@ -22,7 +22,7 @@ The game rewrites it each time it starts, so copy it first if you want to keep o
 
 1. Choose your server in the DayShift Resolver dropdown.
 2. Start the game, or restart it if it's running. Steam can stay open.
-3. Check that the **Connection Hold** row says `Ready`.
+3. Open Advanced (F3) and check that **Connection Hold** in Connection details says `Ready`.
 
 ## 3. Test in a custom game
 
@@ -82,10 +82,10 @@ When the custom game passes, play a real match and press F3 afterwards.
 
 ## 6. Leave logging on
 
-Keep the launch options. **Connection Hold** reads the game's log to see when you're in a match, so
-a pick made mid-match waits instead of cutting it. Without the log, a pick applies at once, even
-mid-match, and the row says `No log`. The game starts its log again on each launch, so the file
-only holds the current session. Blocking works without the log.
+Keep the launch options. **Connection details** on Advanced reads the game's log to see when you're
+in a match, so a pick made mid-match waits instead of cutting it. Without the log, a pick applies at
+once, even mid-match, and the row says `No log`. The game starts its log again on each launch, so the
+file only holds the current session. Blocking works without the log.
 
 ## Checking the block directly
 

@@ -7,25 +7,20 @@ console, use `show config` to list every setting, `set config <key> <value>` to 
 Settings are saved to `%LOCALAPPDATA%\dl-conn-rs\settings.ini`. A damaged file falls back to
 defaults and never changes a block.
 
-## Playing
+## F2
+
+| Key | Values | Default | Effect |
+| --- | --- | --- | --- |
+| `clear_on_exit` | `on`, `off` | `off` | Remove the block when the app closes |
+| `theme` | `dark`, `light`, `system` | `system` | Dark, Light, or follow Windows |
+| `check_updates` | `on`, `off` | `on` | Look for a newer version once at launch. Nothing downloads until you ask |
+
+## F3, under Technical
 
 | Key | Values | Default | Effect |
 | --- | --- | --- | --- |
 | `backup` | `none` or a server | `none` | Default failover server for each new pick. `--backup none` skips it for one pick |
 | `hold_in_game` | `on`, `off` | `off` | Delays background filter rewrites while a game runs. New relays stay unblocked until it closes |
-| `clear_on_exit` | `on`, `off` | `off` | Remove the block when the app closes |
-
-## App
-
-| Key | Values | Default | Effect |
-| --- | --- | --- | --- |
-| `theme` | `dark`, `light`, `system` | `system` | Dark, Light, or follow Windows |
-| `check_updates` | `on`, `off` | `on` | Look for a newer version once at launch. Nothing downloads until you ask |
-
-## Technical, on Advanced
-
-| Key | Values | Default | Effect |
-| --- | --- | --- | --- |
 | `ping_every` | `0` to `300` s | `5` | Direct counter interval. `0` stops all ping traffic |
 | `refresh_minutes` | `0`, or `5` to `1440` | `5` | Relay list refresh. `0` is manual, which also stops automatic filter repair |
 | `report_every` | `1` to `3600` s | `5` | Console report interval |

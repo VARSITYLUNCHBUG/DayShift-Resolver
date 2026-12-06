@@ -20,14 +20,16 @@ The UI holds no logic. It sends command lines and displays what comes back.
 5. **Refreshing:** react to the `changed` signal through `view_loop`. No timers, and nothing that asks
    for a repaint every frame.
 6. **Keep display logic pure.** Build text and rows in functions like `rows::build_rows`,
-   `home::ping_rows` and `notice::choose`, and unit test those.
+   `advanced::info_rows` and `notice::choose`, and unit test those.
 
 ## egui notes
 
 - Colours come from `theme::Palette`, never literals, so light and dark can't drift apart. Type comes
   from the embedded fonts through `theme::heading` and `theme::strong`.
 - The screens are `ui/home.rs`, `help.rs`, `settings.rs`, `advanced.rs` and `welcome.rs`; `app.rs`
-  only routes to them and runs the commands they hand back.
+  only routes to them and runs the commands they hand back. Home is deliberately sparse: it shows
+  only Direct and the game's log ping, and every other number or state goes on Advanced under
+  Connection details.
 - Global keys go in `App::hotkeys`, which runs first, so they work whichever control has focus.
 - Give every control an accessible name. `kittest` fails a test otherwise, and scripts find controls by
   it through UI Automation.

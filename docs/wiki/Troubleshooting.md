@@ -11,16 +11,16 @@ renderer was used on its `renderer:` line.
 
 **The game still connects to another server.**
 The game measures relay pings only when it starts, so restart the game after picking. Steam can
-stay open. The **Connection Hold** row says when the game has measured your pick. Close
-any other server picker. Then follow [Testing your setup](Testing-Your-Setup) and read the
+stay open. Home says when a restart is needed, and **Connection details** on Advanced explains why.
+Close any other server picker. Then follow [Testing your setup](Testing-Your-Setup) and read the
 findings on Advanced (F3).
 
 **I picked a server and nothing changed.**
-If you picked during a match, the switch waits for the match to end. **Connection Hold** says so, with **Switch now** and **Cancel** on Home.
+If you picked during a match, the switch waits for the match to end. Home says so, with **Cancel switch** and **Switch now**.
 
 **A pick cut my match.**
-**Connection Hold** shows `No log` when the game isn't writing its log, and then a pick can't wait
-for the match. Keep `-condebug` in the game's launch options.
+**Connection details** shows `No log` when the game isn't writing its log, and then a pick can't
+wait for the match. Keep `-condebug` in the game's launch options.
 
 **The window draws in the wrong place after a fullscreen game starts.**
 The app redraws when Windows reports a display change. If part of the window still looks wrong,

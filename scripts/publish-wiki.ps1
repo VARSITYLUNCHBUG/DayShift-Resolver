@@ -11,6 +11,10 @@ if ($LASTEXITCODE -ne 0) { throw "Couldn't clone $url. Save one page on the wiki
 try {
     Get-ChildItem $work -Filter *.md | Remove-Item
     Copy-Item (Join-Path $root 'docs\wiki\*.md') $work
+    $images = Join-Path $root 'docs\wiki\images'
+    if (Test-Path $images) {
+        Copy-Item $images (Join-Path $work 'images') -Recurse -Force
+    }
     git -C $work add -A
     if (-not (git -C $work status --porcelain)) {
         Write-Output 'The wiki is already up to date.'

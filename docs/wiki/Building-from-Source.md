@@ -114,7 +114,7 @@ To add a command, add a `Spec` to the table in `command.rs` and handle its `Comm
 ## Contributing
 
 Run `git config core.hooksPath .githooks` once after cloning, so the commit message hook runs.
-`CLAUDE.md` holds the design rules and lessons learned from testing, and `docs/roadmap.md` lists
-planned work. Allowed crates are `windows-sys`, `miniserde`, `eframe` and `wgpu`. UI text must be
-plain ASCII.
+`CLAUDE.md` holds the design rules and lessons learned from testing, `docs/internal-walkthrough.md`
+is the maintainer tour, and `docs/roadmap.md` lists planned work. Allowed crates are `windows-sys`,
+`miniserde`, `eframe` and `wgpu`. UI text must be plain ASCII.
 
