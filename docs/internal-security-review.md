@@ -1,7 +1,7 @@
 # Security review
 
 Date: 2026-12-06
-Scope: the 1.0.0 tree, with the hardening on this branch.
+Scope: the 1.0.0 tree, and the hardening released in 1.0.1.
 Audience: maintainers. This is not user documentation.
 
 ## Verdict
@@ -269,7 +269,8 @@ prove the list is Valve's. If Valve exposes a signed config, verify it.
 
 ## Priority order
 
-1. Ship the fixes in SEC-03, SEC-05, SEC-07 to SEC-10 and SEC-04's file re-check as 1.0.1.
+1. 1.0.1 shipped with SEC-03, SEC-05, SEC-07 to SEC-10 and SEC-04's file re-check. Confirm the
+   update from 1.0.0 to 1.0.1 on a real install.
 2. Authenticode sign and move the exe to an administrator-only folder (SEC-01).
 3. Split the elevated work into a helper (SEC-02).
 4. Complete the update TOCTOU fix with a handle-based rename (SEC-04).
