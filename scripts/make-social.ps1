@@ -12,7 +12,6 @@ foreach ($file in 'BarlowCondensed-SemiBold.ttf', 'Figtree-Regular.ttf', 'Figtre
     $collection.AddFontFile((Join-Path $fonts $file))
 }
 $heading = New-Object System.Drawing.Font($collection.Families[0].Name, 60)
-$body = New-Object System.Drawing.Font($collection.Families[1].Name, 28)
 $small = New-Object System.Drawing.Font($collection.Families[1].Name, 18)
 $tiny = New-Object System.Drawing.Font($collection.Families[1].Name, 15)
 
@@ -39,7 +38,7 @@ $graphics.DrawRectangle($frame, 31, 31, $width - 63, $height - 63)
 # The same three skewed stripes as the app icon.
 $stripeWidth = 30
 $gap = 22
-$top = 112
+$top = 220
 $tall = 190
 $lean = 40
 foreach ($index in 0..2) {
@@ -60,25 +59,17 @@ $textBrush = New-Object System.Drawing.SolidBrush($text)
 $mutedBrush = New-Object System.Drawing.SolidBrush($muted)
 $brandBrush = New-Object System.Drawing.SolidBrush($brand)
 
-$graphics.DrawString('DAYSHIFT RESOLVER', $heading, $textBrush, 292, 128)
-$graphics.DrawString('Pick a server. Block the rest.', $body, $textBrush, 296, 258)
+$graphics.DrawString('DAYSHIFT RESOLVER', $heading, $textBrush, 292, 258)
 $graphics.DrawString(
-    'Every other Steam relay is blocked until you pick again or restart.',
-    $small,
-    $mutedBrush,
-    296,
-    312
-)
-$graphics.DrawString(
-    'Free and open source  |  Windows 10 and 11  |  No installer',
+    'Free and Open Source  |  Proudly South African  |  Portable',
     $small,
     $mutedBrush,
     96,
-    548
+    540
 )
-$url = 'github.com/VARSITYLUNCHBUG/dl-conn-rs'
+$url = 'github.com/VARSITYLUNCHBUG/DayShift-Resolver'
 $urlWidth = $graphics.MeasureString($url, $tiny).Width
-$graphics.DrawString($url, $tiny, $mutedBrush, 1160 - $urlWidth, 550)
+$graphics.DrawString($url, $tiny, $mutedBrush, 1184 - $urlWidth, 578)
 $graphics.FillRectangle($brandBrush, 96, 514, 64, 3)
 
 $bitmap.Save($out, [System.Drawing.Imaging.ImageFormat]::Png)
@@ -89,10 +80,11 @@ $frame.Dispose()
 $graphics.Dispose()
 $bitmap.Dispose()
 $heading.Dispose()
-$body.Dispose()
 $small.Dispose()
 $tiny.Dispose()
 $collection.Dispose()
 "wrote $out"
+
+
 
 
