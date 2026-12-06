@@ -324,6 +324,8 @@ enum Message {
     },
     Offline,
     Monitor(Monitor),
+    #[cfg(test)]
+    Update(State),
 }
 
 /// How front-ends reach the session. Cheap to clone.
@@ -358,6 +360,18 @@ impl Handle {
     #[cfg(test)]
     pub fn inject_monitor(&self, state: Monitor) {
         let _ = self.tx.send(Message::Monitor(state));
+    }
+
+    /// Hands the session an update state, as an update check would.
+    #[cfg(test)]
+    pub fn inject_update(&self, state: State) {
+        let _ = self.tx.send(Message::Update(state));
+    }
+
+    /// Tells the session Steam couldn't be reached.
+    #[cfg(test)]
+    pub fn inject_offline(&self) {
+        let _ = self.tx.send(Message::Offline);
     }
 
     /// The known servers for completion. Available immediately, even during a slow command.
@@ -581,6 +595,11 @@ impl<F: Firewall, H: Host> Session<F, H> {
                         self.monitor_changed(state);
                         self.host().changed();
                     }
+                }
+                #[cfg(test)]
+                Ok(Message::Update(state)) => {
+                    self.set_update(state);
+                    self.host().changed();
                 }
                 Err(RecvTimeoutError::Timeout) => self.report_tick(),
                 Err(RecvTimeoutError::Disconnected) => return,

@@ -5,14 +5,16 @@ use super::app::ViewData;
 use super::rows::{self, Row};
 use super::theme;
 use eframe::egui::{
-    self, Align2, Id, Key, Modifiers, PopupCloseBehavior, Pos2, Rect, Role, ScrollArea, Sense,
-    Stroke, TextEdit, TextStyle, Ui, Vec2, WidgetInfo,
+    self, Align2, CornerRadius, Frame, Id, Key, Margin, Modifiers, PopupCloseBehavior, Pos2,
+    Response, Role, ScrollArea, Sense, Stroke, TextEdit, TextStyle, Ui, Vec2, WidgetInfo,
 };
 
 const ROW_HEIGHT: f32 = 26.0;
 const HEADER_HEIGHT: f32 = 24.0;
+const LIST_PAD: f32 = 8.0;
 const INDENT: f32 = 14.0;
 const CHEVRON_WIDTH: f32 = 26.0;
+const CONTROL_HEIGHT: f32 = 38.0;
 const LIST_MARGIN: f32 = 24.0;
 
 #[derive(Default)]
@@ -96,17 +98,46 @@ impl Picker {
 
     /// Draws the box and, while open, the list. Returns a command line to run.
     pub fn show(&mut self, ui: &mut Ui, data: Option<&ViewData>) -> Option<String> {
+        self.show_labeled(ui, data, None)
+    }
+
+    /// The same, with the visible label drawn by the caller so a card can own it.
+    pub fn show_labeled(
+        &mut self,
+        ui: &mut Ui,
+        data: Option<&ViewData>,
+        label: Option<&egui::Response>,
+    ) -> Option<String> {
         let id = ui.scope_id().with("server-picker");
+        let colours = theme::of(ui);
         let Some(data) = data else {
-            ui.horizontal(|ui| {
-                let name = ui.label("Server");
-                ui.add_enabled(
-                    false,
-                    TextEdit::singleline(&mut "Loading the relay list...".to_string())
-                        .desired_width(f32::INFINITY),
-                )
-                .labelled_by(name.id);
-            });
+            let name = match label {
+                Some(label) => label.id,
+                None => ui.label("Server").id,
+            };
+            let mut loading = "Loading the relay list...".to_string();
+            Frame::new()
+                .fill(colours.ground)
+                .stroke(Stroke::new(1.0, colours.line))
+                .corner_radius(CornerRadius::same(14))
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    ui.horizontal(|ui| {
+                        let width = ui.available_width() - CHEVRON_WIDTH - 8.0;
+                        ui.add_enabled(
+                            false,
+                            TextEdit::singleline(&mut loading)
+                                .frame(Frame::NONE.inner_margin(Margin::symmetric(20, 0)))
+                                .align(Align2::LEFT_CENTER)
+                                .desired_width(width),
+                        )
+                        .labelled_by(name);
+                        ui.add_enabled_ui(false, |ui| {
+                            self.chevron(ui, colours);
+                        });
+                        ui.add_space(8.0);
+                    });
+                });
             return None;
         };
         let query = if self.open { self.query.as_str() } else { "" };
@@ -125,22 +156,51 @@ impl Picker {
             current.clone()
         };
 
-        let (edit, chevron) = ui
-            .horizontal(|ui| {
-                let name = ui.label("Server");
-                let width = ui.available_width() - CHEVRON_WIDTH - ui.spacing().item_spacing.x;
-                let edit = ui.add_sized(
-                    [width, ui.spacing().interact_size.y],
-                    TextEdit::singleline(&mut text)
-                        .id(id)
-                        .hint_text(current.as_str())
-                        .margin(Vec2::new(8.0, 4.0)),
-                );
-                let edit = edit.labelled_by(name.id);
-                let chevron = self.chevron(ui);
-                (edit, chevron)
-            })
-            .inner;
+        let focused = ui.memory(|memory| memory.has_focus(id));
+        let border = if self.open || focused {
+            colours.strong_line
+        } else {
+            colours.line
+        };
+        let shown = Frame::new()
+            .fill(colours.ground)
+            .stroke(Stroke::new(1.0, border))
+            .corner_radius(CornerRadius::same(14))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.horizontal(|ui| {
+                    let name = match label {
+                        Some(label) => label.id,
+                        None => ui.label("Server").id,
+                    };
+                    let width = ui.available_width() - CHEVRON_WIDTH - 8.0;
+                    let edit = ui
+                        .add_sized(
+                            [width, CONTROL_HEIGHT],
+                            TextEdit::singleline(&mut text)
+                                .id(id)
+                                .frame(Frame::NONE.inner_margin(Margin::symmetric(20, 0)))
+                                .align(Align2::LEFT_CENTER)
+                                .desired_width(f32::INFINITY),
+                        )
+                        .labelled_by(name);
+                    if text.is_empty() && !current.is_empty() {
+                        ui.painter().text(
+                            edit.rect.left_center() + Vec2::new(20.0, 0.0),
+                            Align2::LEFT_CENTER,
+                            current.as_str(),
+                            TextStyle::Body.resolve(ui.style()),
+                            colours.muted,
+                        );
+                    }
+                    let chevron = self.chevron(ui, colours);
+                    ui.add_space(8.0);
+                    (edit, chevron)
+                })
+                .inner
+            });
+        let row = shown.response;
+        let (edit, chevron) = shown.inner;
 
         // Text can arrive with no focus, from dictation or a screen reader, so this opens the list too.
         if edit.changed() {
@@ -170,25 +230,36 @@ impl Picker {
         if self.open {
             // Clicking the list or its scrollbar shouldn't stop typing from reaching the box.
             ui.memory_mut(|memory| memory.request_focus(id));
-            let (over_popup, chosen) = self.popup(ui, &edit, chevron.rect, &rows);
+            let (over_popup, chosen) = self.popup(ui, &row, &rows);
             if let Some(code) = chosen {
                 command = self.choose(ui, id, &code);
-            } else if clicked_away(ui, &edit, &chevron, over_popup) {
+            } else if clicked_away(ui, &row, over_popup) {
                 self.close(ui, id);
             }
         }
         command
     }
 
-    fn chevron(&self, ui: &mut Ui) -> egui::Response {
-        let size = Vec2::new(CHEVRON_WIDTH, ui.spacing().interact_size.y);
+    /// The chevron inside the row, so the whole control reads as one box.
+    fn chevron(&self, ui: &mut Ui, colours: theme::Palette) -> Response {
+        let size = Vec2::new(CHEVRON_WIDTH, CONTROL_HEIGHT);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
         response.widget_info(|| {
             WidgetInfo::labeled(Role::Button, ui.is_enabled(), "Open the server list")
         });
-        let visuals = ui.style().interact(&response);
-        ui.painter()
-            .rect_filled(rect, visuals.corner_radius, visuals.bg_fill);
+        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+        if response.hovered() {
+            ui.painter().rect_filled(
+                rect.shrink2(Vec2::new(5.0, 7.0)),
+                CornerRadius::same(8),
+                colours.raised,
+            );
+        }
+        let color = if ui.is_enabled() {
+            colours.text
+        } else {
+            colours.muted
+        };
         let center = rect.center();
         let (x, y) = if self.open { (5.0, -3.0) } else { (5.0, 3.0) };
         ui.painter().add(egui::Shape::convex_polygon(
@@ -197,24 +268,18 @@ impl Picker {
                 Pos2::new(center.x + x, center.y - y),
                 Pos2::new(center.x, center.y + y),
             ],
-            visuals.fg_stroke.color,
+            color,
             Stroke::NONE,
         ));
         response
     }
 
-    /// Draws the list under the box. Returns whether the pointer is over it, and any row clicked.
-    fn popup(
-        &mut self,
-        ui: &Ui,
-        edit: &egui::Response,
-        chevron: Rect,
-        rows: &[Row],
-    ) -> (bool, Option<String>) {
-        let width = chevron.right() - edit.rect.left();
-        let room = ui.ctx().content_rect().bottom() - edit.rect.bottom() - LIST_MARGIN;
+    /// Draws the list under the row. Returns whether the pointer is over it, and any row clicked.
+    fn popup(&mut self, ui: &Ui, row: &Response, rows: &[Row]) -> (bool, Option<String>) {
+        let width = row.rect.width();
+        let room = ui.ctx().content_rect().bottom() - row.rect.bottom() - LIST_MARGIN;
         let mut chosen = None;
-        let shown = egui::Popup::from_response(edit)
+        let shown = egui::Popup::from_response(row)
             .open(true)
             .close_behavior(PopupCloseBehavior::IgnoreClicks)
             .width(width)
@@ -255,7 +320,7 @@ impl Picker {
                 ui.allocate_exact_size(Vec2::new(width, HEADER_HEIGHT), Sense::hover());
             response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &row.label));
             ui.painter().text(
-                rect.left_center() + Vec2::new(4.0, 0.0),
+                rect.left_center() + Vec2::new(LIST_PAD + 4.0, 0.0),
                 Align2::LEFT_CENTER,
                 &row.label,
                 TextStyle::Small.resolve(ui.style()),
@@ -264,6 +329,7 @@ impl Picker {
             return None;
         }
         let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ROW_HEIGHT), Sense::click());
+        let inner = rect.shrink2(Vec2::new(LIST_PAD, 0.0));
         let highlighted = self.highlight == Some(index);
         response.widget_info(|| {
             WidgetInfo::selected(Role::ListBoxOption, true, highlighted, &row.label)
@@ -272,14 +338,14 @@ impl Picker {
             self.highlight = Some(index);
         }
         if highlighted {
-            ui.painter().rect_filled(rect, 8.0, colours.raised);
+            ui.painter().rect_filled(inner, 8.0, colours.raised);
         }
         if highlighted && self.reveal {
             ui.scroll_to_rect(rect, None);
         }
         let text = colours.text;
         ui.painter().text(
-            rect.left_center() + Vec2::new(INDENT, 0.0),
+            inner.left_center() + Vec2::new(INDENT, 0.0),
             Align2::LEFT_CENTER,
             &row.label,
             font,
@@ -289,6 +355,6 @@ impl Picker {
     }
 }
 
-fn clicked_away(ui: &Ui, edit: &egui::Response, chevron: &egui::Response, over: bool) -> bool {
-    !over && !edit.hovered() && !chevron.hovered() && ui.input(|input| input.pointer.any_pressed())
+fn clicked_away(ui: &Ui, row: &Response, over: bool) -> bool {
+    !over && !row.hovered() && ui.input(|input| input.pointer.any_pressed())
 }

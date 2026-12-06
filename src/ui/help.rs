@@ -5,6 +5,8 @@ use crate::guide;
 use eframe::egui::{Label, RichText, ScrollArea, TextWrapMode, Ui};
 
 pub fn show(ui: &mut Ui, sections: &[guide::Section]) {
+    ui.label(theme::heading("Help"));
+    ui.add_space(6.0);
     if sections.is_empty() {
         ui.label("Loading...");
         return;
@@ -16,7 +18,7 @@ pub fn show(ui: &mut Ui, sections: &[guide::Section]) {
                 if index > 0 {
                     ui.add_space(16.0);
                 }
-                ui.label(theme::heading(&section.title));
+                ui.label(theme::section(&section.title));
                 ui.add_space(4.0);
             }
             for line in &section.lines {

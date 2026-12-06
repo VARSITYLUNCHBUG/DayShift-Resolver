@@ -47,7 +47,7 @@ const KEYS: &[Key] = &[
         name: "backup",
         title: "Default backup server",
         kind: Kind::Server,
-        group: Group::Playing,
+        group: Group::Advanced,
         allowed: "none or a server code",
         about: "Keeps a second server open from the next pick on, so the game can have a failover \
                 relay. none means one relay with no failover.",
@@ -66,7 +66,7 @@ const KEYS: &[Key] = &[
         name: "hold_in_game",
         title: "Hold updates while a game runs",
         kind: Kind::Toggle,
-        group: Group::Playing,
+        group: Group::Advanced,
         allowed: "on or off",
         about: "Delays background filter rewrites while a game runs, because each one makes \
                 Windows re-check live connections. New relays stay unblocked until the game closes.",
@@ -450,14 +450,13 @@ mod tests {
                 .map(|row| row.key)
                 .collect()
         };
-        assert_eq!(
-            of(Group::Playing),
-            ["backup", "hold_in_game", "clear_on_exit"]
-        );
+        assert_eq!(of(Group::Playing), ["clear_on_exit"]);
         assert_eq!(of(Group::App), ["theme", "check_updates"]);
         assert_eq!(
             of(Group::Advanced),
             [
+                "backup",
+                "hold_in_game",
                 "ping_every",
                 "refresh_minutes",
                 "report_every",

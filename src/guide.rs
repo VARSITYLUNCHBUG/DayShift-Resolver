@@ -44,9 +44,7 @@ pub fn sections() -> Vec<Section> {
     sections
 }
 
-const GUIDE: &str = r"DayShift Resolver help
-
-Test your connection in a custom game before you trust it in a real match.
+const GUIDE: &str = r"Test your connection in a custom game before you trust it in a real match.
 Work through the steps in order.
 
 
@@ -58,12 +56,13 @@ It does not make any route faster, and no setting lowers ping beyond choosing
 a route.
 
 A strict pick also removes the backup relay the game normally keeps. To keep a
-failover route, set a default backup in F2.
+failover route, set a default backup on Advanced (F3).
 
 
 STEP 1: TURN ON LOGGING
 
-The report in F3 reads the game's own log, so the game has to write one.
+The connection check on Advanced (F3) reads the game's own log, so the game
+has to write one.
 
   1. In Steam, open your Library.
   2. Right-click Deadlock and choose Properties.
@@ -79,16 +78,16 @@ The log is written here, inside your Steam library:
   steamapps\common\Deadlock\game\citadel\console.log
 
 The game rewrites this file every time it starts. Copy it first if you want to
-keep one. To read a different game's log, set its path in F2.
+keep one. To read a different game's log, set its path on Advanced (F3).
 
 
 STEP 2: PICK YOUR SERVER
 
   1. Choose your server in the DayShift Resolver dropdown. Type to search by
      city, code or region.
-  2. Start the game. If it's already running, look at Connection Hold under
-     the dropdown. Restart game means restart only the game. Steam can stay
-     open.
+  2. Start the game. If it's already running, Home says so when the game
+     needs a restart, and Connection details on Advanced explains why.
+     Restart only the game. Steam can stay open.
 
 The game measures relay pings only when it starts, and matchmaking uses that
 measurement. The block changes at once, but the game only sees a new pick after
@@ -116,7 +115,8 @@ connect. If that happens, leave and create the lobby again.
 
 STEP 4: READ THE REPORT
 
-Press F3. Findings are near the top, each marked with one of these:
+Press F3 and find Connection check on Advanced. Findings are near the top,
+each marked with one of these:
 
   OK     This was checked and looks right.
   CHECK  This doesn't match what you asked for. Read the advice with it.
@@ -167,9 +167,10 @@ Hold says No log. The game starts its log again each time it launches, so the
 file only ever holds the current session. Blocking works without the log.
 
 
-WHAT THE STATUS CHIPS SHOW
+WHAT THE NUMBERS MEAN
 
-The chips sit under the dropdown. Hover one to see what its value means.
+Home stays short. Connection details on Advanced shows these, with an
+explanation when you hover a value.
 
 Direct
     A ping from this PC straight to your pick. A game's real path can differ, so
@@ -197,7 +198,7 @@ You don't need ExitLag to use DayShift Resolver. If you do use it:
 
   1. Choose the same server in ExitLag as in DayShift Resolver. A block can't
      change where ExitLag routes.
-  2. The Game chip is labelled ExitLag while ExitLag is running. A running
+  2. The Game row is labelled ExitLag while ExitLag is running. A running
      ExitLag doesn't prove that the game was boosted at that moment.
   3. Direct doesn't go through ExitLag, so the two can differ a lot.
   4. If the report says the route looks slower than direct, try another route or
@@ -208,9 +209,9 @@ KEYS
 
   F1    This help
   F2    Settings
-  F3    Log report
-  `     Console
-  Esc   Back to Status, or cancel a dropdown search
+  F3    Advanced: connection check and details
+  `     Console, on Advanced
+  Esc   Back to Home, or cancel a dropdown search
 ";
 
 pub fn lines() -> Vec<String> {
@@ -245,7 +246,10 @@ mod tests {
     fn the_guide_splits_at_its_headings() {
         let sections = sections();
         assert_eq!(sections[0].title, "");
-        assert_eq!(sections[0].lines[0], "DayShift Resolver help");
+        assert_eq!(
+            sections[0].lines[0],
+            "Test your connection in a custom game before you trust it in a real match."
+        );
         let keys = sections.last().unwrap();
         assert_eq!(keys.title, "KEYS");
         assert!(keys.lines[0].contains("F1"));

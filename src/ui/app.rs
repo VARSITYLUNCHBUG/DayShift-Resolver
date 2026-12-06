@@ -5,6 +5,7 @@
 use super::advanced::{self, ConsolePage, ReportView};
 use super::help;
 use super::home::{self, Effect};
+use super::notice;
 use super::picker::Picker;
 use super::rows::{self, View};
 use super::settings::SettingsPage;
@@ -450,9 +451,13 @@ impl App {
             Page::Settings => {
                 if let Some(data) = &self.data {
                     let (config, servers) = (data.config.clone(), data.servers.clone());
-                    let line =
-                        self.settings
-                            .show(ui, &config, &servers, &[Group::Playing, Group::App]);
+                    let line = self.settings.show(
+                        ui,
+                        &config,
+                        &servers,
+                        &[Group::Playing, Group::App],
+                        true,
+                    );
                     if let Some(line) = line {
                         self.apply(line);
                     }
@@ -481,6 +486,14 @@ impl App {
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| {
+                ui.label(theme::heading("Advanced"));
+                ui.add_space(8.0);
+                if let Some(data) = &self.data {
+                    let notice =
+                        notice::choose(&data.status, data.status.update.available_version());
+                    advanced::details(ui, &data.status, notice.as_ref());
+                    ui.add_space(14.0);
+                }
                 let choice = advanced::report(ui, self.report.as_ref(), self.report_busy);
                 match choice {
                     Some(advanced::Choice::Rerun) => self.fetch_report(),
@@ -505,19 +518,16 @@ impl App {
                     }
                 });
                 ui.add_space(10.0);
-                egui::CollapsingHeader::new("Full report")
-                    .default_open(false)
-                    .show(ui, |ui| {
-                        ui.add_space(4.0);
-                        advanced::report_text(ui, self.report.as_ref());
-                    });
+                ui.label(theme::section("Full report"));
+                ui.add_space(4.0);
+                advanced::report_text(ui, self.report.as_ref());
                 ui.add_space(12.0);
                 ui.separator();
                 if let Some(data) = &self.data {
                     let (config, servers) = (data.config.clone(), data.servers.clone());
                     let line = self
                         .settings
-                        .show(ui, &config, &servers, &[Group::Advanced]);
+                        .show(ui, &config, &servers, &[Group::Advanced], false);
                     if let Some(line) = line {
                         self.apply(line);
                     }
@@ -599,6 +609,16 @@ impl App {
             .as_ref()
             .map(|report| report.text.join("\n"))
             .unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    pub fn report_ready(&self) -> bool {
+        !self.report_busy
+    }
+
+    #[cfg(test)]
+    pub fn guide_ready(&self) -> bool {
+        !self.guide.is_empty()
     }
 
     #[cfg(test)]

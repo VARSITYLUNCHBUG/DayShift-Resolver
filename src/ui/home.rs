@@ -1,15 +1,16 @@
-//! Home: the headline, the server picker, the one notice and the pings. It reads a `ViewData` and
-//! hands back commands or page moves; it holds no state of its own.
+//! Home: one headline, the server picker and the one notice that matters. Every measurement and
+//! technical detail lives on Advanced, so a player who only wants to block a server isn't asked to
+//! read it.
 
 use super::app::ViewData;
 use super::notice::{self, Action};
 use super::picker::Picker;
 use super::theme::{self, Palette};
-use crate::monitor::{Chip, Hold};
+use crate::monitor::{Hold, Tone};
 use crate::session::{RelayList, Status};
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, FontId, Label, Layout, Margin, Pos2, RichText, Sense,
-    Stroke, Ui, Vec2,
+    self, Align, Color32, CornerRadius, FontId, Layout, Margin, Pos2, RichText, Sense, Stroke, Ui,
+    Vec2,
 };
 
 /// Something Home asks the app to do. It never changes the session itself.
@@ -20,13 +21,23 @@ pub enum Effect {
     ShowUpdate,
 }
 
+/// The city or place in a relay description, so a headline can say "Frankfurt" instead of
+/// "Datapacket Frankfurt (Germany)". The full description stays in the picker.
+pub fn place(desc: &str) -> &str {
+    let before = desc.split(" (").next().unwrap_or(desc);
+    if let Some((first, _)) = before.split_once(" - ") {
+        return first.trim();
+    }
+    before.split_whitespace().last().unwrap_or(before)
+}
+
 /// What Home shows above everything else.
 pub fn headline(status: &Status) -> String {
     if status.pick.is_empty() {
         "All servers are open".to_string()
     } else {
         let name = status.pick_desc.as_deref().unwrap_or(&status.pick);
-        format!("Locked to {name}")
+        format!("Locked to {}", place(name))
     }
 }
 
@@ -43,67 +54,52 @@ pub fn status_label(status: &Status) -> &'static str {
     }
 }
 
-/// One row of the ping panel.
+/// One figure on Home: the Direct ping, or the game's last ping from its log.
 #[derive(Debug, Clone, PartialEq)]
-pub struct PingRow {
-    pub label: String,
+pub struct Ping {
+    pub label: &'static str,
     pub value: String,
-    /// Always says where the figure came from.
-    pub note: &'static str,
-    /// What the value means, on hover.
+    pub caption: String,
     pub tip: String,
+    pub warn: bool,
 }
 
-fn chip<'a>(rows: &'a [Chip], name: &str) -> Option<&'a Chip> {
-    rows.iter().find(|chip| chip.name == name)
-}
-
-/// The pings Home lists, in order. Direct is always labelled as not the game's figure.
-pub fn ping_rows(status: &Status) -> Vec<PingRow> {
+/// The ping strip Home shows once a server is picked. The game's figure only appears when its log
+/// has been found, because without a log there is nothing to read. The time is always shown, so
+/// nobody mistakes the game's last measurement for a live counter.
+pub fn pings(status: &Status) -> Vec<Ping> {
+    if status.pick.is_empty() {
+        return Vec::new();
+    }
     let chips = status.chips();
-    let mut rows = Vec::new();
-    match chip(&chips, "Direct") {
-        Some(direct) => rows.push(PingRow {
-            label: "Direct".to_string(),
+    let mut pings = Vec::new();
+    if let Some(direct) = chips.iter().find(|chip| chip.name == "Direct") {
+        pings.push(Ping {
+            label: "Direct",
             value: direct.value.clone(),
-            note: "from this PC, not your game ping",
+            caption: "this PC, not your game ping".to_string(),
             tip: direct.tip.clone(),
-        }),
-        None if status.pick.is_empty() => rows.push(PingRow {
-            label: "Direct".to_string(),
-            value: "No pick".to_string(),
-            note: "from this PC, not your game ping",
-            tip: "Pick a server to measure a route from this PC.".to_string(),
-        }),
-        None => {}
+            warn: direct.tone == Tone::Warn,
+        });
     }
-    if let Some(game) = chip(&chips, "Game").or_else(|| chip(&chips, "ExitLag")) {
-        rows.push(PingRow {
-            label: game.name.to_string(),
+    if status.monitor.log_found
+        && let Some(game) = chips
+            .iter()
+            .find(|chip| chip.name == "Game" || chip.name == "ExitLag")
+    {
+        let caption = match &status.monitor.route {
+            Some(route) => format!("from the game's log, {}", route.at),
+            None => "from the game's log".to_string(),
+        };
+        pings.push(Ping {
+            label: game.name,
             value: game.value.clone(),
-            note: if status.monitor.exitlag {
-                "from the game's log, through ExitLag"
-            } else {
-                "from the game's log"
-            },
+            caption,
             tip: game.tip.clone(),
+            warn: game.tone == Tone::Warn,
         });
     }
-    if let Some(hold) = status.hold_chip() {
-        rows.push(PingRow {
-            label: hold.name.to_string(),
-            value: hold.value,
-            note: "what a pick still needs",
-            tip: hold.tip,
-        });
-    }
-    rows.push(PingRow {
-        label: "Backup".to_string(),
-        value: status.backup.clone().unwrap_or_else(|| "None".to_string()),
-        note: "kept open for failover",
-        tip: "Also open, so the game has a relay to fail over to.".to_string(),
-    });
-    rows
+    pings
 }
 
 pub fn show(ui: &mut Ui, data: Option<&ViewData>, picker: &mut Picker) -> Option<Effect> {
@@ -124,15 +120,16 @@ pub fn show(ui: &mut Ui, data: Option<&ViewData>, picker: &mut Picker) -> Option
                 if status.pick.is_empty() {
                     "Pick a server below to block every other Steam relay."
                 } else {
-                    "Every other Steam relay is blocked until the PC restarts."
+                    "Every other Steam relay is blocked."
                 },
             );
-            ui.add_space(14.0);
+            ui.add_space(12.0);
 
             theme::card(colours).show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                let mut label = None;
                 ui.horizontal(|ui| {
-                    ui.label(theme::strong("Pick a server"));
+                    label = Some(ui.label(theme::strong("Server")));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if !status.pick.is_empty()
                             && theme::pill_button(ui, "Clear block").clicked()
@@ -142,21 +139,22 @@ pub fn show(ui: &mut Ui, data: Option<&ViewData>, picker: &mut Picker) -> Option
                     });
                 });
                 ui.add_space(2.0);
-                if let Some(command) = picker.show(ui, Some(data)) {
+                let label = label.expect("the label is drawn above");
+                if let Some(command) = picker.show_labeled(ui, Some(data), Some(&label)) {
                     effect = Some(Effect::Run(command));
                 }
             });
-            ui.add_space(12.0);
+            ui.add_space(8.0);
 
             if let Some(notice) = notice::choose(status, status.update.available_version()) {
                 theme::card(colours).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    let title = if notice.danger {
-                        RichText::new(&notice.title).color(colours.danger)
+                    let title = RichText::new(&notice.title).size(16.0);
+                    if notice.danger {
+                        ui.label(title.color(colours.danger));
                     } else {
-                        theme::strong(&notice.title)
-                    };
-                    ui.label(title);
+                        ui.label(title.family(egui::FontFamily::Name(theme::STRONG.into())));
+                    }
                     ui.colored_label(colours.muted, &notice.body);
                     if !notice.actions.is_empty() {
                         ui.add_space(6.0);
@@ -180,32 +178,53 @@ pub fn show(ui: &mut Ui, data: Option<&ViewData>, picker: &mut Picker) -> Option
                         });
                     }
                 });
-                ui.add_space(12.0);
+                ui.add_space(10.0);
+            } else if status.hold == Hold::InMatch {
+                ui.colored_label(
+                    colours.muted,
+                    "In a match. A new server waits until the match ends.",
+                );
+                ui.add_space(8.0);
             }
 
-            theme::card(colours).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                for row in ping_rows(status) {
-                    ui.horizontal(|ui| {
-                        ui.add_sized(
-                            [90.0, 20.0],
-                            Label::new(RichText::new(&row.label).color(colours.muted)),
-                        );
-                        ui.add_sized([110.0, 20.0], Label::new(theme::strong(&row.value)))
-                            .on_hover_text(&row.tip);
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.colored_label(colours.muted, RichText::new(row.note).small());
-                        });
+            let pings = pings(status);
+            if !pings.is_empty() {
+                theme::card(colours).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let count = pings.len();
+                    ui.columns(count, |columns| {
+                        for (column, ping) in columns.iter_mut().zip(&pings) {
+                            column.label(RichText::new(ping.label).color(colours.muted).small());
+                            let value = RichText::new(&ping.value)
+                                .family(egui::FontFamily::Name(theme::STRONG.into()))
+                                .size(24.0)
+                                .color(if ping.warn {
+                                    colours.danger
+                                } else {
+                                    colours.text
+                                });
+                            column.label(value).on_hover_text(&ping.tip);
+                            column.label(RichText::new(&ping.caption).color(colours.muted).small());
+                        }
                     });
-                    ui.add_space(2.0);
-                }
-            });
-            ui.add_space(12.0);
+                });
+                ui.add_space(10.0);
+            }
+
             ui.colored_label(
                 colours.muted,
                 RichText::new(
-                    "Blocks last until you pick again or restart the PC. Closing this window keeps \
-                     them.",
+                    "Start Deadlock after picking. If it's already running, restart it so it \
+                     measures the new server.",
+                )
+                .small(),
+            );
+            ui.add_space(6.0);
+            ui.colored_label(
+                colours.muted,
+                RichText::new(
+                    "Closing the window keeps the block. It ends when you pick again or restart \
+                     the PC.",
                 )
                 .small(),
             );
@@ -345,6 +364,78 @@ mod tests {
     }
 
     #[test]
+    fn home_shows_direct_and_the_game_ping_only_when_there_is_a_log() {
+        assert!(pings(&status()).is_empty(), "nothing to ping yet");
+        let picked = Status {
+            pick: "sgp".to_string(),
+            pick_desc: Some("Singapore".to_string()),
+            monitor: Monitor {
+                direct: Direct::Ms(180),
+                ..Monitor::default()
+            },
+            ..status()
+        };
+        let shown = pings(&picked);
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].label, "Direct");
+        assert_eq!(shown[0].value, "180 ms");
+        assert!(shown[0].caption.contains("not your game ping"));
+        assert_eq!(shown[0].tip, direct_tip(&picked));
+
+        let measured = Status {
+            monitor: Monitor {
+                log_found: true,
+                route: Some(crate::analysis::Route {
+                    site: "sgp".to_string(),
+                    ms: 121,
+                    at: "18:46".to_string(),
+                    state: crate::analysis::RouteState::Measured,
+                }),
+                ..picked.monitor.clone()
+            },
+            ..picked.clone()
+        };
+        let shown = pings(&measured);
+        assert_eq!(shown.len(), 2);
+        assert_eq!(shown[1].label, "Game");
+        assert_eq!(shown[1].value, "121 ms");
+        assert!(shown[1].caption.contains("18:46"));
+        assert!(shown[1].caption.contains("game's log"));
+    }
+
+    #[test]
+    fn the_game_ping_is_named_exitlag_while_it_runs() {
+        let picked = Status {
+            pick: "sgp".to_string(),
+            pick_desc: Some("Singapore".to_string()),
+            monitor: Monitor {
+                exitlag: true,
+                log_found: true,
+                route: Some(crate::analysis::Route {
+                    site: "sgp".to_string(),
+                    ms: 119,
+                    at: "18:46".to_string(),
+                    state: crate::analysis::RouteState::Measured,
+                }),
+                ..Monitor::default()
+            },
+            ..status()
+        };
+        let shown = pings(&picked);
+        assert_eq!(shown[1].label, "ExitLag");
+        assert!(shown[1].caption.contains("game's log"));
+    }
+
+    fn direct_tip(status: &Status) -> String {
+        status
+            .chips()
+            .into_iter()
+            .find(|chip| chip.name == "Direct")
+            .unwrap()
+            .tip
+    }
+
+    #[test]
     fn the_headline_says_what_is_blocked() {
         assert_eq!(headline(&status()), "All servers are open");
         let picked = Status {
@@ -358,6 +449,15 @@ mod tests {
             ..status()
         };
         assert_eq!(headline(&gone), "Locked to gone");
+    }
+
+    #[test]
+    fn the_headline_uses_the_city_not_the_provider() {
+        assert_eq!(place("Datapacket Frankfurt (Germany)"), "Frankfurt");
+        assert_eq!(place("Alibaba Cloud Shanghai (China)"), "Shanghai");
+        assert_eq!(place("Stockholm - Kista (Sweden)"), "Stockholm");
+        assert_eq!(place("Johannesburg (South Africa)"), "Johannesburg");
+        assert_eq!(place("Singapore"), "Singapore");
     }
 
     #[test]
@@ -382,53 +482,5 @@ mod tests {
             }),
             "Block error"
         );
-    }
-
-    #[test]
-    fn direct_is_always_labelled_as_not_the_game_ping() {
-        let rows = ping_rows(&status());
-        let direct = rows.iter().find(|row| row.label == "Direct").unwrap();
-        assert_eq!(direct.value, "No pick");
-        assert!(direct.note.contains("not your game ping"));
-        let picked = Status {
-            pick: "sgp".to_string(),
-            monitor: Monitor {
-                direct: Direct::Ms(180),
-                ..Monitor::default()
-            },
-            ..status()
-        };
-        let rows = ping_rows(&picked);
-        let direct = rows.iter().find(|row| row.label == "Direct").unwrap();
-        assert_eq!(direct.value, "180 ms");
-        assert!(direct.note.contains("not your game ping"));
-    }
-
-    #[test]
-    fn the_game_figure_is_labelled_exitlag_only_when_it_runs() {
-        let picked = Status {
-            pick: "sgp".to_string(),
-            pick_desc: Some("Singapore".to_string()),
-            ..status()
-        };
-        let rows = ping_rows(&picked);
-        assert!(rows.iter().all(|row| row.label != "ExitLag"));
-        let boosted = Status {
-            monitor: Monitor {
-                exitlag: true,
-                ..Monitor::default()
-            },
-            ..picked
-        };
-        let rows = ping_rows(&boosted);
-        let game = rows.iter().find(|row| row.label == "ExitLag").unwrap();
-        assert!(game.note.contains("through ExitLag"));
-    }
-
-    #[test]
-    fn a_backup_with_none_set_says_none() {
-        let rows = ping_rows(&status());
-        let backup = rows.iter().find(|row| row.label == "Backup").unwrap();
-        assert_eq!(backup.value, "None");
     }
 }

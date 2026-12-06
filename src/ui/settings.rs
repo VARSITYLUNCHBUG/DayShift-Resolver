@@ -23,8 +23,31 @@ impl SettingsPage {
         self.edits.clear();
     }
 
-    /// Draws the form for some groups. Returns a command line to run.
+    /// Draws the form for some groups. Returns a command line to run. `scrolling` is false when the
+    /// caller's page already scrolls, so Advanced never gets a second scrollbar.
     pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        rows: &[Row],
+        servers: &[Server],
+        groups: &[Group],
+        scrolling: bool,
+    ) -> Option<String> {
+        if scrolling {
+            ScrollArea::vertical()
+                .auto_shrink(false)
+                .show(ui, |ui| {
+                    ui.label(theme::heading("Settings"));
+                    ui.add_space(8.0);
+                    self.form(ui, rows, servers, groups)
+                })
+                .inner
+        } else {
+            self.form(ui, rows, servers, groups)
+        }
+    }
+
+    fn form(
         &mut self,
         ui: &mut Ui,
         rows: &[Row],
@@ -33,28 +56,26 @@ impl SettingsPage {
     ) -> Option<String> {
         let palette = theme::of(ui);
         let mut command = None;
-        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            for group in groups {
-                let Some((title, about)) = group_heading(*group) else {
-                    continue;
-                };
-                ui.label(theme::heading(title));
-                if let Some(about) = about {
-                    ui.colored_label(palette.muted, about);
-                }
-                ui.add_space(8.0);
-                for row in rows.iter().filter(|row| row.group == *group) {
-                    if let Some(value) = self.setting(ui, row, servers, palette) {
-                        command = Some(format!("set config {} {value}", row.key));
-                    }
-                    ui.add_space(10.0);
-                }
-                ui.add_space(6.0);
+        for group in groups {
+            let Some((title, about)) = group_heading(*group) else {
+                continue;
+            };
+            ui.label(theme::section(title));
+            if let Some(about) = about {
+                ui.colored_label(palette.muted, about);
             }
-            if groups.contains(&Group::App) && self.about(ui, palette) {
-                command = Some("open link releases".to_string());
+            ui.add_space(8.0);
+            for row in rows.iter().filter(|row| row.group == *group) {
+                if let Some(value) = self.setting(ui, row, servers, palette) {
+                    command = Some(format!("set config {} {value}", row.key));
+                }
+                ui.add_space(10.0);
             }
-        });
+            ui.add_space(6.0);
+        }
+        if groups.contains(&Group::App) && self.about(ui, palette) {
+            command = Some("open link releases".to_string());
+        }
         command
     }
 
@@ -82,10 +103,11 @@ impl SettingsPage {
                 value = Some(changed);
             }
         });
-        ui.colored_label(
-            palette.muted,
-            RichText::new(format!("{} Allowed: {}.", row.about, row.allowed)).small(),
-        );
+        let help = match row.kind {
+            Kind::Toggle | Kind::Theme => row.about.to_string(),
+            _ => format!("{} Allowed: {}.", row.about, row.allowed),
+        };
+        ui.colored_label(palette.muted, RichText::new(help).small());
         value
     }
 
@@ -124,7 +146,7 @@ impl SettingsPage {
         ui.add_space(10.0);
         ui.separator();
         ui.add_space(8.0);
-        ui.label(theme::heading("About"));
+        ui.label(theme::section("About"));
         ui.colored_label(
             palette.muted,
             format!("DayShift Resolver {}", env!("CARGO_PKG_VERSION")),

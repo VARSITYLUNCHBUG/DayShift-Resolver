@@ -1,5 +1,6 @@
 //! The one notice Home shows, chosen in a fixed order so the most important thing always wins.
-//! Pure: it reads a `Status` and hands back text and actions for the page to draw.
+//! Pure: it reads a `Status` and hands back a short line for Home and the full explanation for
+//! Advanced. Nothing is dropped; only where it's read changes.
 
 use crate::monitor::Hold;
 use crate::session::{RelayList, Status};
@@ -22,7 +23,7 @@ impl Action {
     pub fn label(self) -> &'static str {
         match self {
             Self::SwitchNow => "Switch now",
-            Self::CancelPending => "Cancel",
+            Self::CancelPending => "Cancel switch",
             Self::ClearPick => "Clear block",
             Self::SetUpLog => "Set up match detection",
             Self::ShowUpdate => "Details",
@@ -43,16 +44,20 @@ impl Action {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Notice {
     pub title: String,
+    /// One short line, all Home shows.
     pub body: String,
+    /// The full explanation, shown on Advanced.
+    pub detail: String,
     pub actions: Vec<Action>,
     /// Whether the title is a failure, which is the only thing red is for.
     pub danger: bool,
 }
 
-fn notice(title: &str, body: String) -> Notice {
+fn notice(title: &str, body: String, detail: String) -> Notice {
     Notice {
         title: title.to_string(),
         body,
+        detail,
         actions: Vec::new(),
         danger: false,
     }
@@ -76,6 +81,7 @@ pub fn choose(status: &Status, update: Option<&str>) -> Option<Notice> {
         return Some(
             notice(
                 "The block couldn't be changed",
+                "The block stays as it was.".to_string(),
                 format!("{error}. The block stays as it was."),
             )
             .danger(),
@@ -85,6 +91,9 @@ pub fn choose(status: &Status, update: Option<&str>) -> Option<Notice> {
         return Some(notice(
             "Steam can't be reached",
             "Retrying. Your block is unchanged.".to_string(),
+            "Steam's relay list couldn't be fetched. DayShift Resolver keeps retrying and never \
+             lifts an existing block."
+                .to_string(),
         ));
     }
     // Only complain once a list has loaded: while loading, every pick is missing from it.
@@ -95,8 +104,10 @@ pub fn choose(status: &Status, update: Option<&str>) -> Option<Notice> {
         return Some(
             notice(
                 "This server isn't listed any more",
+                format!("{} is still blocked.", status.pick),
                 format!(
-                    "{} is still blocked, but Steam's relay list no longer has it.",
+                    "{} is still blocked, but Steam's relay list no longer has it. The list may \
+                     be out of date.",
                     status.pick
                 ),
             )
@@ -107,19 +118,21 @@ pub fn choose(status: &Status, update: Option<&str>) -> Option<Notice> {
         return Some(
             notice(
                 "Waiting for the match to end",
+                format!("{} starts after this match.", pending.server),
                 format!(
                     "{} applies after this match, so the switch doesn't cut it. Steam can stay \
-                     open.",
+                     open. Switch now ends the match's connection.",
                     pending.server
                 ),
             )
-            .with(Action::SwitchNow)
-            .with(Action::CancelPending),
+            .with(Action::CancelPending)
+            .with(Action::SwitchNow),
         );
     }
     if status.hold == Hold::RestartGame {
         return Some(notice(
             "Restart Deadlock",
+            "The game needs a restart to use this server.".to_string(),
             "The game measured relays before this pick and only measures when it starts. Restart \
              only the game. Steam can stay open."
                 .to_string(),
@@ -129,19 +142,22 @@ pub fn choose(status: &Status, update: Option<&str>) -> Option<Notice> {
         return Some(
             notice(
                 "An update is ready",
+                format!("Version {version} is available."),
                 format!(
-                    "DayShift Resolver {version} is available. Nothing installs until you ask."
+                    "DayShift Resolver {version} is available. Nothing installs until you choose \
+                     to install it."
                 ),
             )
             .with(Action::ShowUpdate),
         );
     }
     match status.hold {
-        Hold::NoLog | Hold::LogSilent if !status.pick.is_empty() => Some(
+        Hold::LogSilent if !status.pick.is_empty() => Some(
             notice(
                 "Match detection is off",
-                "The game isn't writing its log, so a pick made mid-match applies at once. Add \
-                 -condebug -lognetapi to the game's launch options."
+                "A pick made mid-match would apply at once.".to_string(),
+                "The game is running without writing its log, so a pick made mid-match applies at \
+                 once instead of waiting. Add -condebug -lognetapi to the game's launch options."
                     .to_string(),
             )
             .with(Action::SetUpLog),
@@ -190,7 +206,8 @@ mod tests {
         };
         let notice = choose(&status, Some("1.0.1")).unwrap();
         assert!(notice.title.contains("couldn't be changed"));
-        assert!(notice.body.contains("denied"));
+        assert!(notice.detail.contains("denied"));
+        assert!(notice.body.is_ascii() && notice.detail.is_ascii());
         assert!(notice.actions.is_empty());
     }
 
@@ -219,6 +236,7 @@ mod tests {
         let notice = choose(&current, None).unwrap();
         assert_eq!(notice.actions, [Action::ClearPick]);
         assert_eq!(Action::ClearPick.command(), Some("clear pick"));
+        assert!(notice.detail.contains("still blocked"));
     }
 
     #[test]
@@ -233,10 +251,11 @@ mod tests {
             ..status()
         };
         let notice = choose(&status, Some("1.0.1")).unwrap();
-        assert_eq!(notice.actions, [Action::SwitchNow, Action::CancelPending]);
-        assert_eq!(notice.actions[0].command(), Some("apply pending"));
-        assert_eq!(notice.actions[1].command(), Some("clear pending"));
+        assert_eq!(notice.actions, [Action::CancelPending, Action::SwitchNow]);
+        assert_eq!(notice.actions[0].command(), Some("clear pending"));
+        assert_eq!(notice.actions[1].command(), Some("apply pending"));
         assert!(notice.body.contains("jnb"));
+        assert!(notice.detail.contains("doesn't cut it"));
     }
 
     #[test]
@@ -247,6 +266,7 @@ mod tests {
         };
         let notice = choose(&status, Some("1.0.1")).unwrap();
         assert!(notice.title.contains("Restart"));
+        assert!(notice.body.contains("restart"));
         assert_eq!(notice.actions, Vec::new());
     }
 
@@ -254,19 +274,21 @@ mod tests {
     fn an_update_is_one_line_and_never_installs_itself() {
         let notice = choose(&status(), Some("1.0.1")).unwrap();
         assert!(notice.body.contains("1.0.1"));
-        assert!(notice.body.contains("Nothing installs"));
+        assert!(notice.detail.contains("Nothing installs"));
         assert_eq!(notice.actions, [Action::ShowUpdate]);
         assert_eq!(Action::ShowUpdate.command(), None);
     }
 
     #[test]
     fn a_missing_log_is_last_and_says_what_to_add() {
-        for hold in [Hold::NoLog, Hold::LogSilent] {
-            let status = Status { hold, ..status() };
-            let notice = choose(&status, None).unwrap();
-            assert!(notice.body.contains("-condebug"));
-            assert_eq!(notice.actions, [Action::SetUpLog]);
-        }
+        let status = Status {
+            hold: Hold::LogSilent,
+            ..status()
+        };
+        let notice = choose(&status, None).unwrap();
+        assert_eq!(notice.body, "A pick made mid-match would apply at once.");
+        assert!(notice.detail.contains("-condebug"));
+        assert_eq!(notice.actions, [Action::SetUpLog]);
     }
 
     #[test]
@@ -274,6 +296,15 @@ mod tests {
         let status = Status {
             pick: String::new(),
             pick_desc: None,
+            hold: Hold::LogSilent,
+            ..status()
+        };
+        assert!(choose(&status, None).is_none());
+    }
+
+    #[test]
+    fn no_log_at_all_is_left_to_advanced() {
+        let status = Status {
             hold: Hold::NoLog,
             ..status()
         };

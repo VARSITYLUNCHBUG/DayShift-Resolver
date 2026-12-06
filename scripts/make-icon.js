@@ -14,14 +14,14 @@ const SAMPLES = 4;
 const RADIUS = 12;
 const STRIPES = [
   { left: 8, color: BRAND },
-  { left: 20, color: TEXT },
-  { left: 32, color: BRAND },
+  { left: 19, color: TEXT },
+  { left: 30, color: BRAND },
 ];
-const WIDTH = 8;
-const TOP = 11;
-const HEIGHT = 26;
-// How far each stripe's top leans right and its bottom left.
-const LEAN = 0.1247 * HEIGHT;
+const WIDTH = 6;
+const TOP = 10;
+const HEIGHT = 28;
+// How far each stripe's top leans right and its bottom left. This matches the wordmark's lean.
+const LEAN = 0.17 * HEIGHT;
 
 function inTile(u, v, inset) {
   const radius = RADIUS - inset;

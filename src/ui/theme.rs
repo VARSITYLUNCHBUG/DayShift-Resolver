@@ -228,7 +228,7 @@ pub fn install(ctx: &Context) {
             ),
             (
                 TextStyle::Heading,
-                FontId::new(27.0, FontFamily::Name(HEADING.into())),
+                FontId::new(30.0, FontFamily::Name(HEADING.into())),
             ),
             (
                 TextStyle::Monospace,
@@ -243,7 +243,14 @@ pub fn install(ctx: &Context) {
 pub fn heading(text: impl Into<String>) -> RichText {
     RichText::new(text)
         .family(FontFamily::Name(HEADING.into()))
-        .size(27.0)
+        .size(30.0)
+}
+
+/// A section heading, for a group of settings or a card.
+pub fn section(text: impl Into<String>) -> RichText {
+    RichText::new(text)
+        .family(FontFamily::Name(HEADING.into()))
+        .size(20.0)
 }
 
 /// Body text in Figtree semibold, for a title or a value that needs emphasis.
