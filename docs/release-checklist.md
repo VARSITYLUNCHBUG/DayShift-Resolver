@@ -19,7 +19,8 @@ down what you ran it on.
 
 - [ ] The release was signed with the active key, and `release.ps1` accepted it against
       `PUBLIC_KEYS` in `src/update.rs`.
-- [ ] The private keys are backed up offline, and the password isn't in this repo.
+- [ ] Both private keys are backed up offline, and the password isn't in this repo. A 1.0.1 update
+      must use the same active key as 1.0.0.
 - [ ] A local 1.0.0 to 1.0.1 update works under `test-hooks`: found, downloaded, signature checked,
       exe swapped, new version shown, block still on, `.old` removed.
 - [ ] The update refuses during a match, with a waiting pick, a running game without a visible log,

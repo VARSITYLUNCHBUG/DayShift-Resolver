@@ -221,8 +221,9 @@ whether the window's frame moved. It blacks out the screen, so never run it duri
 - `hold_in_game` is unit tested only. It needs a relay list change while a game runs.
 - The updater's signature, hash and swap are tested locally against a real signed exe, but no real
   1.0.0 to 1.0.1 update from GitHub has run yet. Check the `.old` removal and the block staying on.
-- The update keys in `PUBLIC_KEYS` were made for this build. Rotate them with
-  `scripts/new-update-key.ps1` before the first public release, and keep the new backup offline.
+- The 1.0.0 release is signed with the keys in `PUBLIC_KEYS`. Keep both PFX backups offline and do
+  not delete them: a 1.0.1 update must be signed with the same active key. Rotate only with a
+  release that embeds the new public keys, and keep the old key until the last old copy is gone.
 - The first run and the new screens are tested in-process only. Check them on Windows 11 and at
   150% and 200% scaling.
 - The embedded Figtree, Bricolage Grotesque and Barlow Condensed subsets pass the unit test, but no
