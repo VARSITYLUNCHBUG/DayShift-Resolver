@@ -8,7 +8,7 @@ use super::theme::{self, Palette};
 use crate::monitor::{Chip, Hold};
 use crate::session::{RelayList, Status};
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, FontId, Label, Layout, Margin, Pos2, Rect, RichText, Sense,
+    self, Align, Color32, CornerRadius, FontId, Label, Layout, Margin, Pos2, RichText, Sense,
     Stroke, Ui, Vec2,
 };
 
@@ -132,7 +132,7 @@ pub fn show(ui: &mut Ui, data: Option<&ViewData>, picker: &mut Picker) -> Option
             theme::card(colours).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    ui.label(theme::strong("Server"));
+                    ui.label(theme::strong("Pick a server"));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if !status.pick.is_empty()
                             && theme::pill_button(ui, "Clear block").clicked()
@@ -191,7 +191,8 @@ pub fn show(ui: &mut Ui, data: Option<&ViewData>, picker: &mut Picker) -> Option
                             [90.0, 20.0],
                             Label::new(RichText::new(&row.label).color(colours.muted)),
                         );
-                        ui.label(theme::strong(&row.value)).on_hover_text(&row.tip);
+                        ui.add_sized([110.0, 20.0], Label::new(theme::strong(&row.value)))
+                            .on_hover_text(&row.tip);
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.colored_label(colours.muted, RichText::new(row.note).small());
                         });
@@ -279,22 +280,41 @@ pub fn status_pill(ui: &mut Ui, status: &Status) {
 fn ready_sticker(ui: &mut Ui, colours: Palette) {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(110.0, 48.0), Sense::hover());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Image, true, "Ready"));
-    let fill = Rect::from_center_size(rect.center(), Vec2::new(104.0, 38.0));
-    ui.painter()
-        .rect_filled(fill, CornerRadius::same(8), colours.brand);
+    let angle = -0.06f32;
+    let center = rect.center();
+    let turn = |offset: Vec2| {
+        let (sin, cos) = angle.sin_cos();
+        center
+            + Vec2::new(
+                offset.x * cos - offset.y * sin,
+                offset.x * sin + offset.y * cos,
+            )
+    };
+    let (half, tall) = (52.0, 19.0);
+    let sticker = vec![
+        turn(Vec2::new(-half, -tall)),
+        turn(Vec2::new(half, -tall)),
+        turn(Vec2::new(half, tall)),
+        turn(Vec2::new(-half, tall)),
+    ];
+    ui.painter().add(egui::Shape::convex_polygon(
+        sticker,
+        colours.brand,
+        Stroke::NONE,
+    ));
     let font = FontId::new(20.0, egui::FontFamily::Name(theme::HEADING.into()));
     let galley = ui
         .painter()
         .layout_no_wrap("Ready".to_string(), font, colours.on_brand);
-    let at = fill.center() - galley.size() / 2.0;
+    let at = center - galley.size() / 2.0;
     ui.painter().add(egui::epaint::TextShape {
-        pos: at + Vec2::new(2.0, 1.0),
+        pos: at,
         galley,
         underline: Stroke::NONE,
         fallback_color: colours.on_brand,
         override_text_color: None,
         opacity_factor: 1.0,
-        angle: -0.06,
+        angle,
     });
 }
 

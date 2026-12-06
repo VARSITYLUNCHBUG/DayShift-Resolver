@@ -71,6 +71,7 @@ pub fn report(ui: &mut Ui, report: Option<&ReportView>, busy: bool) -> Option<Ch
             .max_height(190.0)
             .auto_shrink([false, true])
             .show(ui, |ui| {
+                ui.set_max_width(ui.available_width() - 14.0);
                 for finding in &report.findings {
                     ui.horizontal_top(|ui| {
                         let (text, colour) = match finding.level {
@@ -103,6 +104,7 @@ pub fn diagnostics(ui: &mut Ui) -> Option<&'static str> {
             ("Ping relays", "ping relays"),
             ("Processes", "show processes"),
             ("Data folder", "open folder data"),
+            ("Releases", "open link releases"),
         ] {
             if theme::pill_button(ui, label).clicked() {
                 chosen = Some(command);

@@ -19,6 +19,8 @@ $OutDir = (Resolve-Path $OutDir).Path
 $data = Join-Path $OutDir 'data'
 Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $data | Out-Null
+# The first run is not what these scripts check, and nothing here should ask GitHub.
+Set-Content (Join-Path $data 'settings.ini') "setup_done=on`r`ncheck_updates=off" -Encoding ASCII
 $env:DL_CONN_RS_DATA_DIR = $data
 $log = Join-Path $OutDir 'results.txt'
 Set-Content $log "started $(Get-Date)"
@@ -204,7 +206,7 @@ try {
     Note "--- pages"
     ToggleConsole $app.Hwnd
     Check 'backtick closes the console' ($null -eq (UiFindEdit $app.Hwnd 'resolver>' 1))
-    foreach ($page in @(@($VK_F1, 'CUSTOM GAME', 'f1'), @($VK_F2, 'Hold filter updates in game', 'f2'), @($VK_F3, 'FINDINGS|game log', 'f3'))) {
+    foreach ($page in @(@($VK_F1, 'CUSTOM GAME', 'f1'), @($VK_F2, 'Hold updates while a game runs', 'f2'), @($VK_F3, 'Connection check', 'f3'))) {
         Press $app.Hwnd $page[0] 1000
         Check "$($page[2]) opens its page" (@(UiNames $app.Hwnd | Where-Object { $_ -match $page[1] }).Count -gt 0)
         [W]::Shot($app.Hwnd, (Join-Path $OutDir "$($page[2]).png"))

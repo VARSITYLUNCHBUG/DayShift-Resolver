@@ -1,6 +1,6 @@
 # Testing your setup
 
-The log report (F3) reads the game's own log and checks it against your pick. This page shows how
+The connection check on **Advanced** (F3) reads the game's own log and checks it against your pick. This page shows how
 to prove the block works in a custom game before you rely on it in a real match. The same steps
 are in the app under F1.
 
@@ -22,7 +22,7 @@ The game rewrites it each time it starts, so copy it first if you want to keep o
 
 1. Choose your server in the DayShift Resolver dropdown.
 2. Start the game, or restart it if it's running. Steam can stay open.
-3. Check that the **Connection Hold** chip says `Ready`.
+3. Check that the **Connection Hold** row says `Ready`.
 
 ## 3. Test in a custom game
 
@@ -37,10 +37,10 @@ happens, leave and create the lobby again.
 
 ## 4. Read the report
 
-Press **F3**, or run `analyze log` in the console. The report reads the log with shared access, so
+Press **F3**, or run `analyze log` in the console on Advanced. The report reads the log with shared access, so
 it's safe while the game runs. Steam IDs and player names are left out.
 
-Findings at the top are marked:
+Findings at the top of Advanced are marked:
 
 | Mark | Meaning |
 | --- | --- |
@@ -56,8 +56,8 @@ A working strict pick shows:
 | Primary | On the site you picked |
 | Backups | None, when no backup is set |
 
-Below the findings are the relay config, ping measurements, the ping table, and each relay
-connection with its loss and ping figures.
+The full report is under **Full report** on the same page. It holds the relay config, ping
+measurements, the ping table, and each relay connection with its loss and ping figures.
 
 ## What each CHECK usually means
 
@@ -84,12 +84,13 @@ When the custom game passes, play a real match and press F3 afterwards.
 
 Keep the launch options. **Connection Hold** reads the game's log to see when you're in a match, so
 a pick made mid-match waits instead of cutting it. Without the log, a pick applies at once, even
-mid-match, and the chip says `No log`. The game starts its log again on each launch, so the file
+mid-match, and the row says `No log`. The game starts its log again on each launch, so the file
 only holds the current session. Blocking works without the log.
 
 ## Checking the block directly
 
-- Open the console with the backtick key and run `start report`. The report lists traffic stopped by
+- Open the console on Advanced with the backtick key and run `start report`. The report lists traffic stopped by
   the block, such as `blocked deadlock.exe -> waw`.
 - From an admin Command Prompt, `netsh wfp show state file=wfp.xml` writes the active filters to
   `wfp.xml`. Search it for `dl-conn-rs`.
+

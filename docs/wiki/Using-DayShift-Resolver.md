@@ -1,20 +1,34 @@
 # Using DayShift Resolver
 
+## The window at a glance
+
+| Key | Page |
+| --- | --- |
+| `F1` | Help |
+| `F2` | Settings |
+| `F3` | Advanced: the connection check, diagnostics and technical settings |
+| `` ` `` (backtick) | Console, on Advanced |
+| `Esc` | Back to Home, or cancel a search |
+
+The header holds the logo, the status pill and, after an update check, a small update pill. Home
+has the server picker, one notice, and the direct ping, the game's last ping and the backup.
+
 ## Pick a server
 
 1. Open DayShift Resolver.
-2. Click the dropdown. Sites are grouped by region. Type to narrow the list by city, code or
-   region, then press Enter, or click a site. Esc cancels the search.
-3. Start the game. If it's already running, check the **Connection Hold** chip under the dropdown.
+2. On Home, click the server box. Sites are grouped by region. Type to narrow the list by city,
+   code or region, then press Enter, or click a site. Esc cancels the search.
+3. Start the game. If it's already running, check the **Connection Hold** row.
 
-The title bar shows what's active, for example `DayShift Resolver - Frankfurt (Germany) - 210 blocked`.
+The window title shows what's active, for example
+`DayShift Resolver - Frankfurt (Germany) - 210 blocked`.
 
 ## Switch servers
 
 You can pick a new server at any time, and the block changes at once. The game measures relay
 pings only when it starts, and matchmaking uses that measurement, so the game only sees a new pick
-after it restarts. The **Connection Hold** chip, which reads the game's log, tells you what's left.
-Hover it for the details.
+after it restarts. **Connection Hold** reads the game's log and says what's left. Hover its value
+for the details.
 
 | Connection Hold | Meaning |
 | --- | --- |
@@ -30,47 +44,37 @@ again on each launch, so the file only holds the current session.
 
 Steam can stay open. The game does its own relay pinging, so restarting Steam doesn't help.
 
-A pick made during a match waits, because switching would cut the match's relay. `clear pending`
-cancels the wait, and `set pick <server> --now` switches anyway. A solo hideout isn't a match, so a
-pick there applies at once.
+A pick made during a match waits, because switching would cut the match's relay. Home shows
+**Switch now** and **Cancel** while it waits. `clear pending` cancels the wait, and
+`set pick <server> --now` switches anyway. A solo hideout isn't a match, so a pick there applies at
+once.
+
+When the game has measured the pick, Home shows a **Ready** sticker. It's a one-off marker, not an
+animation.
 
 ## Remove the block
 
-Choose **No block** at the top of the dropdown, run `clear pick` in the console, or restart the PC.
+Choose **No block - all servers** in the picker, press **Clear block** on Home, run `clear pick` in
+the console, or restart the PC.
 
 ## Closing and reopening
 
 Closing the window leaves the block on, unless `clear_on_exit` is set in [Settings](Settings).
 Reopening the app reads the active pick back from Windows and carries on.
 
-## Keys
+## The ping rows
 
-| Key | Page |
-| --- | --- |
-| `F1` | Help: launch options, testing in a custom game, reading the results |
-| `F2` | Settings |
-| `F3` | Log report |
-| `` ` `` (backtick) | Console |
-| `Esc` | Back to Status, or cancel a search |
-
-Keys work while the window has focus. They are not global hotkeys. The theme is set in Settings
-(F2): Dark (Dracula), Light (Catppuccin Latte), or System to follow Windows.
-
-## Status chips
-
-The chips under the dropdown show a short value. Hover one for what it means.
+Home lists a short value for each. Hover one for what it means.
 
 **Direct** is a ping from this PC straight to your pick. The game's real path can differ,
-especially through a routing tool, so this is not your in-game ping. The last value holds for two
-missed pings, because single misses are common.
+especially through a routing tool, so this is not your in-game ping; the row says so. The last value
+holds for two missed pings, because single misses are common.
 
 **Game** is the last figure the game wrote to its own log, with the time it was written. It is not
 live, because the game only logs it when it measures or connects. It needs `-condebug` in the
-game's launch options, as set up in [Testing your setup](Testing-Your-Setup). While ExitLag is
-running it is labelled **ExitLag**.
+game's launch options. While ExitLag is running it is labelled **ExitLag**.
 
-**Connection Hold** says whether a pick waits for a match and what a switch still needs. See
-[Switch servers](#switch-servers) above.
+**Backup** is the second server kept open, or `None` when the pick is strict.
 
 ## Backup relay
 
@@ -83,7 +87,7 @@ To keep a failover route, name a second site. Both stay open and everything else
 set pick sgp --backup maa2
 ```
 
-To use a backup with every pick, including dropdown choices, set `backup` in F2. Use
+To use a backup with every pick, including dropdown choices, set `backup` in Settings. Use
 `--backup none` to skip it for one pick.
 
 ## Other server pickers

@@ -1,8 +1,10 @@
-# dl-conn-rs
+# DayShift Resolver
 
 Picks one Steam relay site and blocks the rest until reboot, with or without ExitLag. Rust, egui, one
 admin exe for Windows 10 and 11, and Server 2016 and later, x64. See `README.md` for what it does,
-`docs/roadmap.md` for what's next and `docs/release-checklist.md` before shipping.
+`docs/roadmap.md` for what's next and `docs/release-checklist.md` before shipping. The exe and
+window are DayShift Resolver; the folder, crate, WFP names, log and `DL_CONN_RS_*` variables keep
+the old `dl-conn-rs` name, so old and new builds can't run together.
 
 ## Rules
 
@@ -22,7 +24,13 @@ admin exe for Windows 10 and 11, and Server 2016 and later, x64. See `README.md`
   shared read of `console.log`. Everything else happens in the firewall, outside the game.
 - **State:** the active pick lives in WFP, not in memory or on disk. It's recovered from the stamp.
   Only settings and a capped log go to disk, in the local app data folder under `dl-conn-rs`.
+  Settings include `setup_done` and `check_updates`; an update may briefly leave `.new` and `.old`
+  files beside the exe.
+- **Network:** Steam's relay list and GitHub only. One update check at launch when `check_updates`
+  is on, and a download only when the user installs.
 - **Failure:** bad data or a failed fetch never lifts a block or shrinks the relay set.
+- **Colours:** every colour comes from a `Palette`. Pink is identity only, never a button fill, and
+  red is failures only. A direct ping is always labelled as not the game's ping.
 - **Overhead:** no per-packet work, and diagnostics only while requested. The one exception is the
   counters: one ping per `ping_every` while there's a pick, and a process check and log size check
   every 5 s. The window draws only on input or a change, so nothing may request a repaint every frame.
@@ -47,15 +55,24 @@ window --- command lines --> command.rs parses --> session.rs --> wfp / sdr / di
 | File | Purpose |
 | --- | --- |
 | `src/command.rs` | The command table, which drives parsing, help and completion. Pure |
-| `src/session.rs` | Runs commands, owns relays, pick and refresh loop. Tested with fakes |
+| `src/session.rs` | Runs commands, owns relays, pick, update state and refresh loop. Tested with fakes |
 | `src/log.rs` | Capped log buffer and capped file |
 | `src/editor.rs` | The console prompt's history and completion, as pure state |
+| `src/fetch.rs` | The relay list refresh loop |
+| `src/http.rs` | The WinHTTP client, capped, for Steam and GitHub |
+| `src/update.rs` | Update manifest, version order and download checks. Pure |
+| `src/update_win.rs` | CNG signature checks and the exe swap |
 | `src/ui/mod.rs` | Starts the window, renderer choice, single instance, startup errors |
-| `src/ui/app.rs` | The window: header, pages, hotkeys, and results from the session |
+| `src/ui/app.rs` | The window: header, screens, hotkeys, and results from the session |
+| `src/ui/home.rs` | Headline, picker, the one notice and the ping rows |
+| `src/ui/notice.rs` | Which notice Home shows, in order. Pure |
+| `src/ui/welcome.rs` | The three-step first run |
+| `src/ui/settings.rs` | Settings and About, in plain groups |
+| `src/ui/help.rs` | Help sections |
+| `src/ui/advanced.rs` | Findings, diagnostics and the console |
 | `src/ui/picker.rs` | The searchable dropdown |
-| `src/ui/pages.rs` | Status, Help, Settings, Report and Console |
-| `src/ui/rows.rs` | What the dropdown lists. Pure |
-| `src/ui/theme.rs` | Light and dark colours. Every colour comes from a `Palette` |
+| `src/ui/rows.rs` | What the dropdown lists and the title. Pure |
+| `src/ui/theme.rs` | Colours, type and spacing. Every colour comes from a `Palette` |
 | `src/ui/tests.rs` | Drives the UI in-process with `egui_kittest`, a fake firewall and no network |
 | `src/settings.rs` | Setting definitions and validation, plus load and save |
 | `src/analysis.rs` | Log parser, findings and report. Pure |
@@ -201,6 +218,14 @@ whether the window's frame moved. It blacks out the screen, so never run it duri
 ## Open items
 
 - `hold_in_game` is unit tested only. It needs a relay list change while a game runs.
+- The updater's signature, hash and swap are tested locally against a real signed exe, but no real
+  1.0.0 to 1.0.1 update from GitHub has run yet. Check the `.old` removal and the block staying on.
+- The update keys in `PUBLIC_KEYS` were made for this build. Rotate them with
+  `scripts/new-update-key.ps1` before the first public release, and keep the new backup offline.
+- The first run and the new screens are tested in-process only. Check them on Windows 11 and at
+  150% and 200% scaling.
+- The embedded Figtree, Bricolage Grotesque and Barlow Condensed subsets pass the unit test, but no
+  one has looked for missing glyphs on every screen yet.
 - A mid-match pick waits for the match to end, but no pick has been made in a real match yet.
   Replaying the 11/15 match log through `LogTail` gave `InMatch` at the connect and `LastMatch` at
   the `closed` line, so detection works. Confirm that the match isn't cut and the pick applies then.

@@ -109,6 +109,8 @@ pub struct App {
     welcome_active: bool,
     /// Whether the first run has been looked at, so it isn't opened twice.
     welcome_checked: bool,
+    /// Whether an update's leftover exe has been removed.
+    cleaned_old: bool,
     /// Whether this launch has already asked about an update.
     update_checked: bool,
     theme: String,
@@ -159,6 +161,7 @@ impl App {
             welcome: WelcomePage::default(),
             welcome_active: false,
             welcome_checked: false,
+            cleaned_old: false,
             update_checked: false,
             theme: String::new(),
             closing: false,
@@ -620,9 +623,10 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        if self.frames == 0 {
-            // A finished update leaves the old exe beside this one, which can only go now.
-            crate::update_win::cleanup_old();
+        if !self.cleaned_old {
+            // A finished update leaves the old exe beside this one, which can only go once the
+            // process that ran it has exited.
+            self.cleaned_old = crate::update_win::cleanup_old();
         }
         self.frames += 1;
         self.show(ui);

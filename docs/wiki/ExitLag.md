@@ -18,10 +18,11 @@ ExitLag's nodes, yet its packets to blocked relays were still dropped before ent
 To check your own setup, boost the game, open the console and look for lines such as
 `blocked deadlock.exe -> waw`.
 
-## Status chips with ExitLag
+## The rows on Home with ExitLag
 
 - **Direct** pings are not boosted, so they can differ a lot from the game's real path.
-- The **Game** chip reads **ExitLag** while ExitLag is running. It shows the figure the game
+- The **Game** row reads **ExitLag** while ExitLag is running. It shows the figure the game
   logged. A running ExitLag doesn't prove the game was boosted at that moment.
 - If the log report says the route looks slower than direct, try another route or server in
   ExitLag.
+

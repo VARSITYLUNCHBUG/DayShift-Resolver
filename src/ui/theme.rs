@@ -268,9 +268,10 @@ pub fn card(colours: Palette) -> Frame {
 }
 
 /// The one primary button a screen gets: cream on dark, ink on light.
-pub fn primary_button(ui: &mut Ui, label: impl Into<WidgetText>) -> Response {
+pub fn primary_button(ui: &mut Ui, label: impl Into<String>) -> Response {
     let colours = of(ui);
-    let button = egui::Button::new(label)
+    let text = RichText::new(label).color(colours.on_primary);
+    let button = egui::Button::new(text)
         .fill(colours.primary)
         .stroke(Stroke::NONE)
         .corner_radius(CornerRadius::same(14))

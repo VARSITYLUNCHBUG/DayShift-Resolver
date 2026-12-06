@@ -36,3 +36,8 @@ pick back from its filters, so closing and reopening carries on where you left o
 The app does no work per packet. While there is a pick it sends one ping per `ping_every` seconds
 for the Direct counter, and checks for running games and the log size every 5 seconds. The window
 only redraws on input or a change. Console diagnostics run only while the console is open.
+
+## Network
+
+The only hosts it asks are Steam's relay API and GitHub. GitHub is used once at launch for an update
+check, when `check_updates` is on, and again only if you choose to install a found update.

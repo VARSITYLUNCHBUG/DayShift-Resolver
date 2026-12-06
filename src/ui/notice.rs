@@ -137,7 +137,7 @@ pub fn choose(status: &Status, update: Option<&str>) -> Option<Notice> {
         );
     }
     match status.hold {
-        Hold::NoLog | Hold::LogSilent => Some(
+        Hold::NoLog | Hold::LogSilent if !status.pick.is_empty() => Some(
             notice(
                 "Match detection is off",
                 "The game isn't writing its log, so a pick made mid-match applies at once. Add \
@@ -267,6 +267,17 @@ mod tests {
             assert!(notice.body.contains("-condebug"));
             assert_eq!(notice.actions, [Action::SetUpLog]);
         }
+    }
+
+    #[test]
+    fn a_missing_log_does_not_nag_before_a_server_is_picked() {
+        let status = Status {
+            pick: String::new(),
+            pick_desc: None,
+            hold: Hold::NoLog,
+            ..status()
+        };
+        assert!(choose(&status, None).is_none());
     }
 
     #[test]

@@ -1,4 +1,4 @@
-﻿# Reproduces the shifted window after a fullscreen game, without the game. It opens the real window
+# Reproduces the shifted window after a fullscreen game, without the game. It opens the real window
 # with a fake firewall (no admin, no real filters), has examples\fullscreen.rs take the screen in
 # exclusive fullscreen and give it back, then measures how far the window's picture moved. A healthy
 # window reports 0, 0. The screen goes black for a few seconds per round, so don't run it in a match.
@@ -47,6 +47,8 @@ function MeasureShift($name, [switch]$Taken) {
 $data = Join-Path $OutDir 'data'
 Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $data | Out-Null
+# The first run is not what these scripts check, and nothing here should ask GitHub.
+Set-Content (Join-Path $data 'settings.ini') "setup_done=on`r`ncheck_updates=off" -Encoding ASCII
 $env:DL_CONN_RS_DATA_DIR = $data
 $env:DL_CONN_RS_RENDERER = ''
 $app = $null

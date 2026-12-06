@@ -174,31 +174,38 @@ fn sibling(exe: &Path, suffix: &str) -> PathBuf {
     exe.with_file_name(name)
 }
 
-/// Writes the new exe beside the old, renames the old out of the way, and starts the new one.
-fn swap(exe: &[u8]) -> Result<(), String> {
-    let running =
-        std::env::current_exe().map_err(|error| format!("can't find the app: {error}"))?;
-    let new = sibling(&running, ".new");
-    let old = sibling(&running, ".old");
+/// Writes the new exe beside the old and puts it in place, keeping the old one as `.old`.
+fn place(running: &Path, exe: &[u8]) -> Result<(), String> {
+    let new = sibling(running, ".new");
+    let old = sibling(running, ".old");
     fs::write(&new, exe).map_err(|error| {
         format!(
             "the update can't be written beside the app: {error}. Move the app somewhere you can \
              write, or download it by hand."
         )
     })?;
-    fs::rename(&running, &old).map_err(|error| {
+    fs::rename(running, &old).map_err(|error| {
         let _ = fs::remove_file(&new);
         format!("the running app couldn't be replaced: {error}")
     })?;
-    if let Err(error) = fs::rename(&new, &running) {
-        let _ = fs::rename(&old, &running);
+    if let Err(error) = fs::rename(&new, running) {
+        let _ = fs::rename(&old, running);
         return Err(format!("the new app couldn't be put in place: {error}"));
     }
+    Ok(())
+}
+
+/// Puts the new exe in place, starts it, and leaves the old one for the new copy to delete.
+fn swap(exe: &[u8]) -> Result<(), String> {
+    let running =
+        std::env::current_exe().map_err(|error| format!("can't find the app: {error}"))?;
+    place(&running, exe)?;
     // The new copy must not see this one's mutex and think a second copy is already running.
     crate::ui::release_mutex();
     match std::process::Command::new(&running).spawn() {
         Ok(_) => Ok(()),
         Err(error) => {
+            let old = sibling(&running, ".old");
             let _ = fs::remove_file(&running);
             let _ = fs::rename(&old, &running);
             Err(format!("the new app wouldn't start: {error}"))
@@ -206,17 +213,20 @@ fn swap(exe: &[u8]) -> Result<(), String> {
     }
 }
 
-/// Removes the leftover exe from a finished update. Called once, after the first frame.
-pub fn cleanup_old() {
+/// Removes the leftover exe from a finished update. Called once, after the first frame, and again
+/// on later frames until the old process has let go of the file.
+pub fn cleanup_old() -> bool {
     let Ok(running) = std::env::current_exe() else {
-        return;
+        return true;
     };
+    let mut clean = true;
     for suffix in [".old", ".new"] {
         let path = sibling(&running, suffix);
-        if path.is_file() {
-            let _ = fs::remove_file(path);
+        if path.is_file() && fs::remove_file(&path).is_err() {
+            clean = false;
         }
     }
+    clean
 }
 
 #[cfg(test)]
@@ -264,5 +274,22 @@ mod tests {
         .unwrap();
         verify(data, &signature).expect("the active key verifies its own signature");
         assert!(verify(b"something else", &signature).is_err());
+    }
+
+    #[test]
+    fn placing_an_update_keeps_the_old_exe_for_one_start() {
+        let folder =
+            std::env::temp_dir().join(format!("dayshift-update-swap-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let running = folder.join("DayShiftResolver.exe");
+        std::fs::write(&running, b"old exe").unwrap();
+        place(&running, b"new exe").unwrap();
+        assert_eq!(std::fs::read(&running).unwrap(), b"new exe");
+        assert_eq!(
+            std::fs::read(folder.join("DayShiftResolver.exe.old")).unwrap(),
+            b"old exe"
+        );
+        assert!(!folder.join("DayShiftResolver.exe.new").exists());
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

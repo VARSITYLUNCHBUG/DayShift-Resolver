@@ -706,6 +706,27 @@ fn screenshots() {
         harness.key_press(Key::Enter);
         std::thread::sleep(Duration::from_millis(200));
         shot(&mut harness, "console");
+
+        // The first run, which a profile that has been used doesn't show.
+        let firewall = FakeFirewall::default();
+        let ctx = egui::Context::default();
+        let app = App::start(ctx, |host| session::spawn_offline_fresh(firewall, host));
+        app.session().inject_relays(sdr::parse(RELAYS).unwrap());
+        app.session()
+            .query(&format!("set config theme {theme_name}"))
+            .recv()
+            .unwrap()
+            .unwrap();
+        let mut fresh = Harness::builder()
+            .with_size(egui::vec2(760.0, 760.0))
+            .with_context_setup(theme::install)
+            .wgpu()
+            .build_ui_state(|ui, app: &mut App| app.show(ui), app);
+        wait(&mut fresh, |app| app.is_loaded());
+        shot(&mut fresh, "welcome-one");
+        fresh.get_by_label("Next").click();
+        fresh.run();
+        shot(&mut fresh, "welcome-two");
     }
 }
 

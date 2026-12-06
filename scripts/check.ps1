@@ -16,7 +16,7 @@ function Step($name, [scriptblock]$action) {
 Step 'format' { cargo fmt --check }
 
 Write-Output '--- ascii'
-$files = @(Get-ChildItem src, examples -Filter *.rs -Recurse) + @(Get-ChildItem README.md, docs -Filter *.md -Recurse)
+$files = @(Get-ChildItem src, examples -Filter *.rs -Recurse) + @(Get-Item README.md) + @(Get-ChildItem docs -Filter *.md -Recurse)
 $bad = $files | Select-String -Pattern '[^\x00-\x7F]' -CaseSensitive
 if ($bad) {
     $bad | Select-Object -First 10 | ForEach-Object { "$($_.Path):$($_.LineNumber): $($_.Line.Trim())" }

@@ -27,6 +27,8 @@ $OutDir = (Resolve-Path $OutDir).Path
 # Settings and the log stay in the output folder, away from the real ones.
 $data = Join-Path $OutDir 'data'
 New-Item -ItemType Directory -Force $data | Out-Null
+# The first run is not what these scripts check, and nothing here should ask GitHub.
+Set-Content (Join-Path $data 'settings.ini') "setup_done=on`r`ncheck_updates=off" -Encoding ASCII
 $env:DL_CONN_RS_DATA_DIR = $data
 $log = Join-Path $OutDir 'results.txt'
 Set-Content $log "started $(Get-Date), process $ExeName, $Pps pps x $Size bytes"

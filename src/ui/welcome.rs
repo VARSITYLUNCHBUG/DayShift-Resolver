@@ -106,8 +106,8 @@ impl WelcomePage {
             ui.colored_label(
                 colours.muted,
                 "Pick one Steam relay server and DayShift Resolver blocks the others, so the game \
-                 can't be placed on a server you don't want. Every other app that uses Steam \
-                 relays this PC hears from is blocked too.",
+                 can't be placed on a server you don't want. Every other app on this PC that uses \
+                 Steam relays is blocked too.",
             );
             ui.add_space(8.0);
             ui.label(theme::strong("The block ends when the PC restarts."));

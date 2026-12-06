@@ -3,8 +3,8 @@
 ## Requirements
 
 - Windows 10 or 11, x64.
-- [Rust](https://rustup.rs) stable, with the `x86_64-pc-windows-msvc` target, which is the default
-  on Windows.
+- [Rust](https://rustup.rs). `rust-toolchain.toml` selects 1.99 with the `x86_64-pc-windows-msvc`
+  target, which is the default on Windows.
 - Visual Studio Build Tools with the "Desktop development with C++" workload, for the MSVC linker
   and resource compiler.
 
@@ -46,11 +46,18 @@ Writes to `dist`:
 
 - `DayShiftResolver.exe`, with build paths removed and Control Flow Guard on.
 - `DayShiftResolver.exe.md5` and `DayShiftResolver.exe.sha256`.
+- `update.txt` and `update.sig`, the updater's manifest and its signature.
 - `LICENSE.txt` and `THIRD_PARTY_NOTICES.txt`.
 - `DayShiftResolver-<version>-source.zip`, made from the committed tree, so commit first.
 
 To sign the exe, set `DL_CONN_RS_SIGN_THUMBPRINT` to the thumbprint of a code signing certificate
 in your Windows certificate store. Never put a key or password in the repo.
+
+The updater needs its own keys. Run `scripts\new-update-key.ps1` once, keep the two `.pfx` files
+offline, and paste the printed public keys into `PUBLIC_KEYS` in `src/update.rs`. To build a
+release, set `DAYSHIFT_UPDATE_KEY` to the active `.pfx` and `DAYSHIFT_UPDATE_KEY_PASSWORD` to
+its password. `release.ps1` signs `update.txt` and fails unless the signing key is one the app
+already trusts.
 
 `docs/release-checklist.md` lists what a person has to check before publishing.
 
@@ -85,6 +92,9 @@ window --- command lines --> command.rs parses --> session.rs --> wfp / sdr / di
 | `src/fetch.rs` | The relay list refresh loop |
 | `src/wfp.rs` | Windows Filtering Platform filters and drop events |
 | `src/sdr.rs` | Fetches and parses relay lists, and works out what to block |
+| `src/http.rs` | The WinHTTP client, used for Steam and GitHub |
+| `src/update.rs` | The update manifest, version order and download checks. Pure |
+| `src/update_win.rs` | Signatures through Windows CNG, and the exe swap |
 | `src/diag.rs` | Processes, routes, latency and finding the game's log |
 | `src/analysis.rs` | The game log parser and report |
 | `src/settings.rs` | Setting definitions, validation and the settings file |
@@ -93,7 +103,7 @@ window --- command lines --> command.rs parses --> session.rs --> wfp / sdr / di
 | `src/log.rs` | The log buffer and its capped file |
 | `src/editor.rs` | The console prompt's history and completion |
 | `src/guide.rs` | The F1 help text |
-| `src/ui/` | The egui window: dropdown, counters, pages and themes |
+| `src/ui/` | The egui window: Home, Help, Settings, Advanced, the first run and the theme |
 
 Pure logic lives in modules with no Windows calls, so it can be unit tested. Windows code stays
 thin.
@@ -107,3 +117,4 @@ Run `git config core.hooksPath .githooks` once after cloning, so the commit mess
 `CLAUDE.md` holds the design rules and lessons learned from testing, and `docs/roadmap.md` lists
 planned work. Allowed crates are `windows-sys`, `miniserde`, `eframe` and `wgpu`. UI text must be
 plain ASCII.
+

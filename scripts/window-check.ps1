@@ -28,6 +28,8 @@ try {
         $data = Join-Path $OutDir "data-$renderer"
         Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
         New-Item -ItemType Directory -Force $data | Out-Null
+        # The first run is not what these scripts check, and nothing here should ask GitHub.
+        Set-Content (Join-Path $data 'settings.ini') "setup_done=on`r`ncheck_updates=off" -Encoding ASCII
         $env:DL_CONN_RS_DATA_DIR = $data
         $env:DL_CONN_RS_RENDERER = $(if ($renderer -eq 'software') { 'software' } else { '' })
         # The second round runs as a user would, with no help when hidden.

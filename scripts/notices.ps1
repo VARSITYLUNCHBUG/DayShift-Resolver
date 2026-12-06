@@ -57,6 +57,19 @@ foreach ($text in $texts.Keys) {
     [void]$out.Append("Used by: " + ($texts[$text] -join ', ') + "`n`n")
     [void]$out.Append($text + "`n")
 }
+
+# The UI fonts are embedded in the exe, so their licences ship with it too.
+foreach ($font in @(
+    @{ Name = 'Figtree'; File = 'OFL-Figtree.txt' },
+    @{ Name = 'Bricolage Grotesque'; File = 'OFL-BricolageGrotesque.txt' },
+    @{ Name = 'Barlow Condensed'; File = 'OFL-BarlowCondensed.txt' }
+)) {
+    $path = Join-Path $root "assets\fonts\$($font.File)"
+    $text = ([IO.File]::ReadAllText($path) -replace "`r`n", "`n").Trim()
+    [void]$out.Append("`n------------------------------------------------------------------------`n")
+    [void]$out.Append("Used by: DayShift Resolver (embedded font: $($font.Name))`n`n")
+    [void]$out.Append($text + "`n")
+}
 New-Item -ItemType Directory -Force (Split-Path -Parent $OutFile) | Out-Null
 [IO.File]::WriteAllText($OutFile, $out.ToString(), (New-Object Text.UTF8Encoding $false))
 "{0}: {1} crates, {2:N0} KB" -f $OutFile, $list.Count, ((Get-Item $OutFile).Length / 1KB)

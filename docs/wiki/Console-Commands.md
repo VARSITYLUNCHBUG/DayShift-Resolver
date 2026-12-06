@@ -1,7 +1,7 @@
 # Console commands
 
-Press the backtick key to open or close the console. It's mainly a live log, with a prompt at the
-bottom. Everything the app does is a `verb noun [options]` command, and the dropdown runs the same
+Press the backtick key to open or close the console, which lives on Advanced. It's mainly a live log,
+with a prompt at the bottom. Everything the app does is a `verb noun [options]` command, and the dropdown runs the same
 commands, so its choices show up in the log too.
 
 `start report` repeats a report every 5 seconds by default. It shows processes, the pick, relay
@@ -36,7 +36,10 @@ it. Turn on `report_on_open` to start it whenever the console opens.
 | `show guide` | Show how to test a connection, step by step |
 | `show setup` | Show what match detection still needs |
 | `show about` | Show the version and licence |
-| `show notices` | Print the licences of the code this app is built from |
+| `show notices` | Print the licences of the code and fonts this app is built from |
+| `check update` | Look for a newer version |
+| `show update` | Say what the last update check found |
+| `install update` | Download and install a found update, then restart the app |
 | `open folder data` | Open the folder with the settings and log |
 | `open link <releases\|wiki>` | Open the releases page or the wiki in your browser |
 | `quit` | Close the app. Blocks stay on until reboot or the next pick |
@@ -48,7 +51,7 @@ it. Turn on `report_on_open` to start it whenever the console opens.
 | `Tab` | Complete a word. A second `Tab` lists the options |
 | `?` | Explain what you've typed so far |
 | `Up` / `Down` | Command history |
-| `Esc` | Clear the line, then go back to Status |
+| `Esc` | Clear the line, then go back to Home |
 | `` ` `` | Close the console |
 
 Servers complete by code or by name, so `set pick frank` then `Tab` offers the Frankfurt sites.
@@ -62,3 +65,4 @@ set pick sgp --backup maa2
 ping relays fra
 clear pick
 ```
+
