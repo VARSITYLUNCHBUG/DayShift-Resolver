@@ -63,7 +63,7 @@ $brandBrush = New-Object System.Drawing.SolidBrush($brand)
 $graphics.DrawString('DAYSHIFT RESOLVER', $heading, $textBrush, 292, 128)
 $graphics.DrawString('Pick a server. Block the rest.', $body, $textBrush, 296, 258)
 $graphics.DrawString(
-    'Every other Steam relay is blocked until the PC restarts.',
+    'Every other Steam relay is blocked until you pick again or restart.',
     $small,
     $mutedBrush,
     296,
@@ -94,4 +94,5 @@ $small.Dispose()
 $tiny.Dispose()
 $collection.Dispose()
 "wrote $out"
+
 
