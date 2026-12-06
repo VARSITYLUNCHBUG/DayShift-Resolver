@@ -172,6 +172,7 @@ mod tests {
             view: GameView::Unknown,
             setup_done: false,
             check_updates: false,
+            update: crate::update::State::Idle,
         }
     }
 

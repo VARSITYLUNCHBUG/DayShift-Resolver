@@ -985,3 +985,70 @@ fn completion_servers_follow_the_relay_list() {
     assert_eq!(servers.len(), 3);
     assert!(servers.contains(&("fra".to_string(), "Frankfurt (Germany)".to_string())));
 }
+
+#[derive(Clone, Default)]
+struct FakeUpdates {
+    next: Arc<Mutex<Option<update::Manifest>>>,
+    installs: Arc<AtomicUsize>,
+}
+
+impl Updates for FakeUpdates {
+    fn check(&self) -> Result<update::Manifest, String> {
+        self.next
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| "no update".to_string())
+    }
+    fn install(&self, _manifest: &update::Manifest) -> Result<(), String> {
+        self.installs.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+fn update_session() -> (TestSession, FakeUpdates, FakeHost) {
+    let (mut session, _firewall, host, _wake) = session();
+    let updates = FakeUpdates::default();
+    *updates.next.lock().unwrap() = Some(update::Manifest {
+        product: update::PRODUCT.to_string(),
+        version: "1.0.1".to_string(),
+        size: 10,
+        sha256: "0".repeat(64),
+    });
+    session.updates = Arc::new(updates.clone());
+    (session, updates, host)
+}
+
+#[test]
+fn an_update_check_reports_a_newer_version_and_installs_it() {
+    let (mut session, updates, host) = update_session();
+    run(&mut session, "check update").unwrap();
+    assert_eq!(session.update_state().available_version(), Some("1.0.1"));
+    assert!(session.status().update.available_version() == Some("1.0.1"));
+
+    run(&mut session, "install update").unwrap();
+    assert_eq!(updates.installs.load(Ordering::Relaxed), 1);
+    assert!(
+        host.quit.load(Ordering::Relaxed),
+        "the old app closes itself"
+    );
+}
+
+#[test]
+fn an_update_waits_for_a_pending_pick_and_does_nothing() {
+    let (mut session, updates, host) = update_session();
+    run(&mut session, "check update").unwrap();
+    session.pending = Some(("fra".to_string(), None));
+    let error = run(&mut session, "install update").unwrap_err();
+    assert!(error.contains("pick is waiting"));
+    assert_eq!(updates.installs.load(Ordering::Relaxed), 0);
+    assert!(!host.quit.load(Ordering::Relaxed));
+}
+
+#[test]
+fn installing_with_nothing_found_says_so() {
+    let (mut session, _updates, host) = update_session();
+    let error = run(&mut session, "install update").unwrap_err();
+    assert!(error.contains("check update"));
+    assert!(!host.quit.load(Ordering::Relaxed));
+}

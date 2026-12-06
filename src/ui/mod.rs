@@ -29,7 +29,7 @@ use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::Duration;
 use windows_sys::Win32::Foundation::{
-    ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, RECT, WPARAM,
+    CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, RECT, WPARAM,
 };
 use windows_sys::Win32::System::LibraryLoader::{
     GetModuleHandleW, LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories,
@@ -54,6 +54,17 @@ const MIN_SIZE: [f32; 2] = [600.0, 540.0];
 const RENDERER_OVERRIDE: &str = "DL_CONN_RS_RENDERER";
 const EVENT_MODIFY_STATE: u32 = 2;
 const SYNCHRONIZE: u32 = 0x0010_0000;
+
+/// The single-copy mutex, kept so an update can let the new exe start before this one closes.
+static MUTEX: AtomicUsize = AtomicUsize::new(0);
+
+/// Lets an update's new copy read the mutex as free. Called after the running exe has been renamed.
+pub(crate) fn release_mutex() {
+    let handle = MUTEX.swap(0, Ordering::SeqCst);
+    if handle != 0 {
+        unsafe { CloseHandle(handle as _) };
+    }
+}
 
 /// Shows an error when there may be no window to show it in.
 fn message(text: &str) {
@@ -337,11 +348,12 @@ pub fn run() {
     install_panic_handler();
     unsafe {
         // Filters are machine-wide, so two copies anywhere on this PC would fight over them.
-        CreateMutexW(null(), 0, w!("Global\\dl-conn-rs"));
+        let mutex = CreateMutexW(null(), 0, w!("Global\\dl-conn-rs"));
         if GetLastError() == ERROR_ALREADY_EXISTS {
             ask_first_launch_to_show();
             return;
         }
+        MUTEX.store(mutex as usize, Ordering::SeqCst);
     }
     if let Some(folder) = crate::diag::data_dir() {
         log::to_file(folder.join("dl-conn-rs.log"));

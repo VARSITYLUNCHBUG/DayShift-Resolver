@@ -57,6 +57,9 @@ pub enum Command {
     ShowSetup,
     ShowAbout,
     ShowNotices,
+    CheckUpdate,
+    ShowUpdate,
+    InstallUpdate,
     Open(Target),
     Quit,
 }
@@ -367,6 +370,27 @@ static COMMANDS: &[Spec] = &[
         params: &[],
         summary: "Print the licences of the code this app is built from",
         build: |_| Ok(Command::ShowNotices),
+    },
+    Spec {
+        verb: "check",
+        noun: "update",
+        params: &[],
+        summary: "Look for a newer version of DayShift Resolver",
+        build: |_| Ok(Command::CheckUpdate),
+    },
+    Spec {
+        verb: "show",
+        noun: "update",
+        params: &[],
+        summary: "Say what the last update check found",
+        build: |_| Ok(Command::ShowUpdate),
+    },
+    Spec {
+        verb: "install",
+        noun: "update",
+        params: &[],
+        summary: "Download and install a found update, then restart the app",
+        build: |_| Ok(Command::InstallUpdate),
     },
     Spec {
         verb: "open",
@@ -1236,14 +1260,14 @@ mod tests {
         assert!(help_for("set pick").join("\n").contains("<server>"));
         assert!(help_for("start report --ev").join("\n").contains("--every"));
         let partial = help_for("show");
-        assert_eq!(partial.len(), 9, "{partial:?}");
+        assert_eq!(partial.len(), 10, "{partial:?}");
         assert!(help_for("wibble").len() >= COMMANDS.len());
     }
 
     #[test]
     fn help_rejects_unknown_topics() {
         assert!(help(Some("wibble")).is_err());
-        assert_eq!(help(Some("show")).unwrap().len(), 9);
+        assert_eq!(help(Some("show")).unwrap().len(), 10);
     }
 
     #[test]

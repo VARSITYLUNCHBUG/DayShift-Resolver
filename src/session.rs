@@ -12,6 +12,8 @@ use crate::log;
 use crate::monitor::{self, Chip, Control, Direct, GameLog, Hold, Monitor};
 use crate::sdr::{self, Blocks, Pops};
 use crate::settings::{self, Row, Settings};
+use crate::update::{self, State};
+use crate::update_win::{self, Updates};
 use crate::wfp::{Applied, Engine};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
@@ -104,6 +106,8 @@ pub struct Status {
     pub setup_done: bool,
     /// Whether to look for an update once at launch.
     pub check_updates: bool,
+    /// What the last update check or install did.
+    pub update: State,
 }
 
 impl Status {
@@ -139,6 +143,7 @@ pub enum Output {
     Guide(Vec<guide::Section>),
     Setup(Setup),
     About(About),
+    Update(State),
 }
 
 /// What match detection has and still needs.
@@ -278,6 +283,7 @@ impl Output {
             Self::Guide(_) => guide::lines(),
             Self::Setup(setup) => setup.render(),
             Self::About(about) => about.render(),
+            Self::Update(state) => state.render(),
         }
     }
 }
@@ -451,7 +457,9 @@ struct Report {
 
 struct Session<F, H> {
     firewall: F,
-    host: H,
+    host: Arc<Mutex<H>>,
+    updates: Arc<dyn Updates>,
+    update: Arc<Mutex<State>>,
     pops: Pops,
     /// Whether `pops` has every app's relays. An incomplete list never rewrites a block.
     complete: bool,
@@ -482,7 +490,9 @@ impl<F: Firewall, H: Host> Session<F, H> {
     fn new(firewall: F, host: H, wake: Sender<Wake>) -> Self {
         let mut session = Self {
             firewall,
-            host,
+            host: Arc::new(Mutex::new(host)),
+            updates: Arc::new(update_win::Client),
+            update: Arc::default(),
             pops: Pops::new(),
             complete: true,
             setup_found: diag::setup_found,
@@ -505,6 +515,10 @@ impl<F: Firewall, H: Host> Session<F, H> {
         };
         session.recover();
         session
+    }
+
+    fn host(&self) -> std::sync::MutexGuard<'_, H> {
+        self.host.lock().unwrap()
     }
 
     /// Takes the pick from the block in place, if it can be read.
@@ -537,7 +551,7 @@ impl<F: Firewall, H: Host> Session<F, H> {
     fn run(mut self, rx: &Receiver<Message>) {
         log!("start: active {:?}", self.open_sites().join(" + "));
         self.sync_monitor();
-        self.host.changed();
+        self.host().changed();
         loop {
             let wait = self.report.as_ref().map_or(Duration::MAX, |report| {
                 report.next.saturating_duration_since(Instant::now())
@@ -556,16 +570,16 @@ impl<F: Firewall, H: Host> Session<F, H> {
                     self.complete = complete;
                     self.relays(pops);
                     self.offline = !fresh;
-                    self.host.changed();
+                    self.host().changed();
                 }
                 Ok(Message::Offline) => {
                     self.offline = true;
-                    self.host.changed();
+                    self.host().changed();
                 }
                 Ok(Message::Monitor(state)) => {
                     if state != self.monitor {
                         self.monitor_changed(state);
-                        self.host.changed();
+                        self.host().changed();
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => self.report_tick(),
@@ -588,7 +602,7 @@ impl<F: Firewall, H: Host> Session<F, H> {
                     print(&result);
                     // Even a failure counts: a dropdown may need to snap back to what's really
                     // active.
-                    self.host.changed();
+                    self.host().changed();
                 }
                 let _ = reply.send(result);
             }
@@ -734,7 +748,7 @@ impl<F: Firewall, H: Host> Session<F, H> {
                 Ok(Output::line("report stopped".to_string()))
             }
             Command::ToggleConsole => {
-                if !self.host.toggle_console() {
+                if !self.host().toggle_console() {
                     self.stop_report();
                     Ok(Output::Lines(Vec::new()))
                 } else if self.settings.report_on_open {
@@ -757,6 +771,9 @@ impl<F: Firewall, H: Host> Session<F, H> {
             Command::ShowNotices => {
                 Ok(Output::Lines(NOTICES.lines().map(str::to_string).collect()))
             }
+            Command::CheckUpdate => return self.check_update(),
+            Command::ShowUpdate => Ok(Output::Update(self.update_state())),
+            Command::InstallUpdate => return self.install_update(),
             Command::Open(target) => {
                 (self.open)(target).map(|()| Output::line("opened".to_string()))
             }
@@ -767,8 +784,75 @@ impl<F: Firewall, H: Host> Session<F, H> {
                 {
                     log!("clear on exit failed: {error}");
                 }
-                self.host.quit();
+                self.host().quit();
                 Ok(Output::Lines(Vec::new()))
+            }
+        })
+    }
+
+    fn update_state(&self) -> State {
+        self.update.lock().unwrap().clone()
+    }
+
+    fn set_update(&self, state: State) {
+        *self.update.lock().unwrap() = state;
+    }
+
+    /// Fetches and checks the signed manifest off the session's thread.
+    fn check_update(&mut self) -> Step {
+        self.set_update(State::Checking);
+        let (updates, state, host) = (self.updates.clone(), self.update.clone(), self.host.clone());
+        Step::slow(move || {
+            let next = match updates.check() {
+                Ok(manifest) => match update::newer(env!("CARGO_PKG_VERSION"), &manifest.version) {
+                    Ok(true) => State::Available(manifest),
+                    Ok(false) => State::UpToDate,
+                    Err(error) => State::Failed(error),
+                },
+                Err(error) => State::Failed(error),
+            };
+            let shown = next.clone();
+            *state.lock().unwrap() = next;
+            host.lock().unwrap().changed();
+            Ok(Output::Update(shown))
+        })
+    }
+
+    /// Downloads and installs the waiting update. Refuses while a match could be cut, because the
+    /// app closes to let the new exe start.
+    fn install_update(&mut self) -> Step {
+        let Some(manifest) = self.update_state().available().cloned() else {
+            return Step::Done(Err(
+                "no update is ready. Run 'check update' first.".to_string()
+            ));
+        };
+        let reason = if self.in_match().is_some() {
+            Some("a match is running, so the update waits until it ends")
+        } else if self.pending.is_some() {
+            Some("a pick is waiting, so the update waits until it applies")
+        } else if self.monitor.game && self.cant_see_matches() {
+            Some("the game is running and its log can't be seen, so a match could be cut")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            return Step::Done(Err(reason.to_string()));
+        }
+        self.set_update(State::Installing);
+        let (updates, state, host) = (self.updates.clone(), self.update.clone(), self.host.clone());
+        Step::slow(move || match updates.install(&manifest) {
+            Ok(()) => {
+                // The new exe is running. Close without the quit command, so clear_on_exit can't
+                // lift the block.
+                host.lock().unwrap().quit();
+                Ok(Output::line(
+                    "installing. DayShift Resolver restarts itself.".to_string(),
+                ))
+            }
+            Err(error) => {
+                *state.lock().unwrap() = State::Failed(error.clone());
+                host.lock().unwrap().changed();
+                Err(error)
             }
         })
     }
@@ -955,6 +1039,7 @@ impl<F: Firewall, H: Host> Session<F, H> {
             view,
             setup_done: self.settings.setup_done,
             check_updates: self.settings.check_updates,
+            update: self.update_state(),
         }
     }
 

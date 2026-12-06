@@ -106,12 +106,7 @@ pub fn ping_rows(status: &Status) -> Vec<PingRow> {
     rows
 }
 
-pub fn show(
-    ui: &mut Ui,
-    data: Option<&ViewData>,
-    picker: &mut Picker,
-    update: Option<&str>,
-) -> Option<Effect> {
+pub fn show(ui: &mut Ui, data: Option<&ViewData>, picker: &mut Picker) -> Option<Effect> {
     let colours = theme::of(ui);
     let mut effect = None;
     egui::ScrollArea::vertical()
@@ -153,7 +148,7 @@ pub fn show(
             });
             ui.add_space(12.0);
 
-            if let Some(notice) = notice::choose(status, update) {
+            if let Some(notice) = notice::choose(status, status.update.available_version()) {
                 theme::card(colours).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     let title = if notice.danger {
@@ -325,6 +320,7 @@ mod tests {
             view: GameView::Unknown,
             setup_done: false,
             check_updates: false,
+            update: crate::update::State::Idle,
         }
     }
 

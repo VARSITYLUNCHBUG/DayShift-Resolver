@@ -13,6 +13,7 @@ mod diag;
 mod editor;
 mod fetch;
 mod guide;
+mod http;
 mod log;
 mod monitor;
 mod regions;
@@ -20,6 +21,8 @@ mod sdr;
 mod session;
 mod settings;
 pub mod ui;
+mod update;
+mod update_win;
 mod wfp;
 
 #[cfg(test)]

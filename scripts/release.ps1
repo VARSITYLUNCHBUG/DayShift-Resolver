@@ -62,7 +62,7 @@ if ($BuildOnly) { exit 0 }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 # Only this script's own files are removed, so an old release can't be uploaded with a new one.
 Get-ChildItem $OutDir -File | Where-Object {
-    $_.Name -match '^((dl-conn-rs|DayShiftResolver)(\.exe(\.md5|\.sha256)?|-[\d.]+-source\.zip)|THIRD_PARTY_NOTICES\.txt|LICENSE\.txt)$'
+    $_.Name -match '^((dl-conn-rs|DayShiftResolver)(\.exe(\.md5|\.sha256)?|-[\d.]+-source\.zip)|THIRD_PARTY_NOTICES\.txt|LICENSE\.txt|update\.(txt|sig))$'
 } | Remove-Item -Force
 $out = Join-Path $OutDir 'DayShiftResolver.exe'
 Copy-Item $exe $out -Force
@@ -86,6 +86,47 @@ foreach ($algorithm in 'MD5', 'SHA256') {
 Copy-Item (Join-Path $root 'LICENSE') (Join-Path $OutDir 'LICENSE.txt') -Force
 $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
 $version = $metadata.packages[0].version
+
+# The updater's manifest: what the app downloads and checks, signed so a mirror or a bad network
+# can't hand it another exe.
+$sha256 = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower()
+$manifest = Join-Path $OutDir 'update.txt'
+$lines = @(
+    'product=DayShift Resolver',
+    "version=$version",
+    "size=$((Get-Item $out).Length)",
+    "sha256=$sha256"
+)
+Set-Content $manifest $lines -Encoding ASCII
+
+$keyPath = $env:DAYSHIFT_UPDATE_KEY
+$keyPassword = $env:DAYSHIFT_UPDATE_KEY_PASSWORD
+if (-not $keyPath) {
+    throw 'DAYSHIFT_UPDATE_KEY is not set, so update.txt can''t be signed. Set it to the .pfx from scripts\new-update-key.ps1.'
+}
+$certificate = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($keyPath, $keyPassword)
+$signing = [System.Security.Cryptography.X509Certificates.ECDsaCertificateExtensions]::GetECDsaPrivateKey($certificate)
+if (-not $signing) { throw 'The update key has no ECDSA private key.' }
+$bytes = [IO.File]::ReadAllBytes($manifest)
+$signature = $signing.SignData($bytes, [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+if (-not $signing.VerifyData($bytes, $signature, [System.Security.Cryptography.HashAlgorithmName]::SHA256)) {
+    throw 'The update signature did not verify with the signing key.'
+}
+[IO.File]::WriteAllBytes((Join-Path $OutDir 'update.sig'), $signature)
+
+# The signing key must be one the app already trusts, or no copy will accept this update.
+$public = $signing.ExportParameters($false).Q
+$publicHex = (($public.X | ForEach-Object { $_.ToString('x2') }) -join '') +
+             (($public.Y | ForEach-Object { $_.ToString('x2') }) -join '')
+$embedded = Get-Content (Join-Path $root 'src\update.rs') |
+    Select-String '"([0-9a-f]{128})"' |
+    ForEach-Object { $_.Matches } |
+    ForEach-Object { $_.Groups[1].Value }
+if ($embedded -notcontains $publicHex) {
+    throw "The signing key isn't one of PUBLIC_KEYS in src/update.rs. No app would accept this update."
+}
+Write-Output "Update manifest signed: $manifest"
+
 $source = Join-Path $OutDir "DayShiftResolver-$version-source.zip"
 git archive --format=zip --prefix="DayShiftResolver-$version/" -o $source HEAD
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

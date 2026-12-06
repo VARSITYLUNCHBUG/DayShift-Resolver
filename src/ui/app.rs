@@ -109,8 +109,8 @@ pub struct App {
     welcome_active: bool,
     /// Whether the first run has been looked at, so it isn't opened twice.
     welcome_checked: bool,
-    /// The version the update check found, once there is one.
-    update: Option<String>,
+    /// Whether this launch has already asked about an update.
+    update_checked: bool,
     theme: String,
     closing: bool,
     /// How many frames were drawn, because a window at rest should draw almost none.
@@ -159,7 +159,7 @@ impl App {
             welcome: WelcomePage::default(),
             welcome_active: false,
             welcome_checked: false,
-            update: None,
+            update_checked: false,
             theme: String::new(),
             closing: false,
             frames: 0,
@@ -294,6 +294,10 @@ impl App {
                 self.fetch_setup();
             }
         }
+        if !self.update_checked && data.status.check_updates && self.welcome_checked {
+            self.update_checked = true;
+            self.run("check update");
+        }
         self.data = Some(data);
     }
 
@@ -395,7 +399,11 @@ impl App {
         ui.horizontal(|ui| {
             home::logo(ui, colours);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if let Some(version) = &self.update {
+                if let Some(version) = self
+                    .data
+                    .as_ref()
+                    .and_then(|data| data.status.update.available_version())
+                {
                     egui::Frame::new()
                         .fill(colours.raised)
                         .stroke(egui::Stroke::new(1.0, colours.strong_line))
@@ -432,12 +440,7 @@ impl App {
                 self.welcome_effect(effect);
             }
             Page::Home => {
-                let effect = home::show(
-                    ui,
-                    self.data.as_deref(),
-                    &mut self.picker,
-                    self.update.as_deref(),
-                );
+                let effect = home::show(ui, self.data.as_deref(), &mut self.picker);
                 self.home_effect(effect);
             }
             Page::Help => help::show(ui, &self.guide),
@@ -617,6 +620,10 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        if self.frames == 0 {
+            // A finished update leaves the old exe beside this one, which can only go now.
+            crate::update_win::cleanup_old();
+        }
         self.frames += 1;
         self.show(ui);
     }

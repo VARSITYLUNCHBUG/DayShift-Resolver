@@ -1,21 +1,16 @@
 //! Steam Datagram Relay config: fetching, parsing and the pick-to-blocklist calculation.
 
-use crate::wide;
+use crate::http;
 use miniserde::{Deserialize, json};
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::c_void;
 use std::net::Ipv4Addr;
-use std::ptr::{null, null_mut};
-use windows_sys::Win32::Foundation::GetLastError;
-use windows_sys::Win32::Networking::WinHttp::*;
-use windows_sys::w;
 
 /// The API is per-app but apps share a few relay sets. Sampling popular titles found three:
 /// CS2 (global plus China), Dota 2, and a default that Deadlock and most others use.
 pub const APPS: [u32; 3] = [730, 570, 1422450];
 
-static DECOMPRESSION_ALL: u32 = 3;
-const MAX_BODY: usize = 8 << 20;
+/// The per-app relay API.
+const HOST: &str = "api.steampowered.com";
 
 #[derive(Deserialize)]
 struct RawConfig {
@@ -167,126 +162,21 @@ pub fn sites_in_stamp(stamp: &str) -> (String, Option<String>) {
     }
 }
 
-struct Handle(*mut c_void);
-
-impl Handle {
-    fn new(raw: *mut c_void, what: &str) -> Result<Self, String> {
-        if raw.is_null() {
-            return Err(last_error(what));
-        }
-        Ok(Self(raw))
-    }
-}
-
-impl Drop for Handle {
-    fn drop(&mut self) {
-        unsafe { WinHttpCloseHandle(self.0) };
-    }
-}
-
-fn last_error(what: &str) -> String {
-    format!("{what} failed: error {}", unsafe { GetLastError() })
-}
-
-/// WinHTTP client. Reusing it keeps the TLS connection alive between refreshes, and using the OS
-/// stack means the system proxy and certificate store are honoured with no bundled TLS.
+/// Fetches Steam's relay config. Reusing the client keeps the TLS connection alive between refreshes.
 pub struct Client {
-    // Declared first so it closes before the session it belongs to.
-    connection: Handle,
-    _session: Handle,
+    inner: http::Client,
 }
-
-// WinHTTP handles may be used from any thread. A client is only ever used by one at a time.
-unsafe impl Send for Client {}
 
 impl Client {
     pub fn new() -> Result<Self, String> {
-        unsafe {
-            let session = Handle::new(
-                WinHttpOpen(
-                    w!("DayShiftResolver"),
-                    WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                    null(),
-                    null(),
-                    0,
-                ),
-                "WinHttpOpen",
-            )?;
-            WinHttpSetTimeouts(session.0, 5_000, 5_000, 5_000, 10_000);
-            WinHttpSetOption(
-                session.0,
-                WINHTTP_OPTION_DECOMPRESSION,
-                (&raw const DECOMPRESSION_ALL).cast(),
-                4,
-            );
-            let connection = Handle::new(
-                WinHttpConnect(session.0, w!("api.steampowered.com"), 443, 0),
-                "WinHttpConnect",
-            )?;
-            Ok(Self {
-                connection,
-                _session: session,
-            })
-        }
+        Ok(Self {
+            inner: http::Client::new(HOST)?,
+        })
     }
 
     pub fn config(&self, app: u32) -> Result<Pops, String> {
-        parse(&self.get(&format!("/ISteamApps/GetSDRConfig/v1/?appid={app}"))?)
-    }
-
-    fn get(&self, path: &str) -> Result<String, String> {
-        unsafe {
-            let request = Handle::new(
-                WinHttpOpenRequest(
-                    self.connection.0,
-                    w!("GET"),
-                    wide(path).as_ptr(),
-                    null(),
-                    null(),
-                    null(),
-                    WINHTTP_FLAG_SECURE,
-                ),
-                "WinHttpOpenRequest",
-            )?;
-            if WinHttpSendRequest(request.0, null(), 0, null(), 0, 0, 0) == 0 {
-                return Err(last_error("WinHttpSendRequest"));
-            }
-            if WinHttpReceiveResponse(request.0, null_mut()) == 0 {
-                return Err(last_error("WinHttpReceiveResponse"));
-            }
-            let (mut status, mut size) = (0u32, 4u32);
-            let query = WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER;
-            let status_ptr = (&raw mut status).cast();
-            if WinHttpQueryHeaders(request.0, query, null(), status_ptr, &mut size, null_mut()) == 0
-            {
-                return Err(last_error("WinHttpQueryHeaders"));
-            }
-            if status != 200 {
-                return Err(format!("HTTP {status}"));
-            }
-            let mut body = Vec::new();
-            loop {
-                let mut available = 0;
-                if WinHttpQueryDataAvailable(request.0, &mut available) == 0 {
-                    return Err(last_error("WinHttpQueryDataAvailable"));
-                }
-                if available == 0 {
-                    break;
-                }
-                let start = body.len();
-                if start + available as usize > MAX_BODY {
-                    return Err("response too large".into());
-                }
-                body.resize(start + available as usize, 0);
-                let mut read = 0;
-                let target = body[start..].as_mut_ptr().cast();
-                if WinHttpReadData(request.0, target, available, &mut read) == 0 {
-                    return Err(last_error("WinHttpReadData"));
-                }
-                body.truncate(start + read as usize);
-            }
-            String::from_utf8(body).map_err(|_| "response is not UTF-8".to_string())
-        }
+        let path = format!("/ISteamApps/GetSDRConfig/v1/?appid={app}");
+        parse(&self.inner.get_text(&path, http::MAX_CONFIG)?)
     }
 }
 
