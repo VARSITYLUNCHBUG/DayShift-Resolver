@@ -18,11 +18,20 @@ pub enum Kind {
     Theme,
 }
 
+/// Which screen lists a setting. Technical settings stay behind Advanced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    Playing,
+    App,
+    Advanced,
+}
+
 /// Everything about one setting. Adding one means a field, its default and a row here.
 struct Key {
     name: &'static str,
     title: &'static str,
     kind: Kind,
+    group: Group,
     allowed: &'static str,
     about: &'static str,
     /// The current value, in the form `set` accepts.
@@ -36,10 +45,11 @@ struct Key {
 const KEYS: &[Key] = &[
     Key {
         name: "backup",
-        title: "Default backup site",
+        title: "Default backup server",
         kind: Kind::Server,
+        group: Group::Playing,
         allowed: "none or a server code",
-        about: "Keeps a second site open from the next pick on, so the game can have a failover \
+        about: "Keeps a second server open from the next pick on, so the game can have a failover \
                 relay. none means one relay with no failover.",
         get: |settings| or_word(settings.backup.as_ref(), "none"),
         set: |settings, value| {
@@ -53,38 +63,10 @@ const KEYS: &[Key] = &[
         hidden: false,
     },
     Key {
-        name: "ping_every",
-        title: "Direct ping interval (s)",
-        kind: Kind::Number,
-        allowed: "0 to 300",
-        about: "How often DayShift Resolver pings the pick for the Direct counter. 0 stops all ping traffic.",
-        get: |settings| settings.ping_every.to_string(),
-        set: |settings, value| {
-            settings.ping_every = number("ping_every", value, "0 to 300", |n| n <= 300)?;
-            Ok(())
-        },
-        hidden: false,
-    },
-    Key {
-        name: "refresh_minutes",
-        title: "Relay refresh (minutes)",
-        kind: Kind::Number,
-        allowed: "0, or 5 to 1440",
-        about: "How often the relay list is fetched from Steam. 0 is manual, which also stops \
-                DayShift Resolver repairing removed filters on its own.",
-        get: |settings| settings.refresh_minutes.to_string(),
-        set: |settings, value| {
-            settings.refresh_minutes = number("refresh_minutes", value, "0, or 5 to 1440", |n| {
-                n == 0 || (5..=1440).contains(&n)
-            })?;
-            Ok(())
-        },
-        hidden: false,
-    },
-    Key {
         name: "hold_in_game",
-        title: "Hold filter updates in game",
+        title: "Hold updates while a game runs",
         kind: Kind::Toggle,
+        group: Group::Playing,
         allowed: "on or off",
         about: "Delays background filter rewrites while a game runs, because each one makes \
                 Windows re-check live connections. New relays stay unblocked until the game closes.",
@@ -96,40 +78,13 @@ const KEYS: &[Key] = &[
         hidden: false,
     },
     Key {
-        name: "report_every",
-        title: "Console report interval (s)",
-        kind: Kind::Number,
-        allowed: "1 to 3600",
-        about: "How often the console report repeats while it's running.",
-        get: |settings| settings.report_every.to_string(),
-        set: |settings, value| {
-            settings.report_every = number("report_every", value, "1 to 3600", |n| {
-                (1..=3600).contains(&n)
-            })?;
-            Ok(())
-        },
-        hidden: false,
-    },
-    Key {
-        name: "report_on_open",
-        title: "Report when console opens",
-        kind: Kind::Toggle,
-        allowed: "on or off",
-        about: "Starts the report and the blocked traffic watcher when the console opens. Off \
-                keeps the console quiet until you run start report.",
-        get: |settings| on_off(settings.report_on_open),
-        set: |settings, value| {
-            settings.report_on_open = toggle("report_on_open", value)?;
-            Ok(())
-        },
-        hidden: false,
-    },
-    Key {
         name: "clear_on_exit",
-        title: "Remove block on exit",
+        title: "Remove the block when I close",
         kind: Kind::Toggle,
+        group: Group::Playing,
         allowed: "on or off",
-        about: "Removes the block when DayShift Resolver closes. Off leaves it on until reboot or the next pick.",
+        about: "Removes the block when DayShift Resolver closes. Off leaves it on until the PC \
+                restarts or the next pick.",
         get: |settings| on_off(settings.clear_on_exit),
         set: |settings, value| {
             settings.clear_on_exit = toggle("clear_on_exit", value)?;
@@ -141,8 +96,9 @@ const KEYS: &[Key] = &[
         name: "theme",
         title: "Theme",
         kind: Kind::Theme,
+        group: Group::App,
         allowed: "dark, light or system",
-        about: "How the window looks. Dark is Dracula, Light is Catppuccin Latte, and System follows Windows.",
+        about: "Dark is warm ink on near-black, Light is ink on cream, and System follows Windows.",
         get: |settings| settings.theme.clone(),
         set: |settings, value| {
             let theme = value.to_lowercase();
@@ -157,9 +113,88 @@ const KEYS: &[Key] = &[
         hidden: false,
     },
     Key {
+        name: "check_updates",
+        title: "Check for updates",
+        kind: Kind::Toggle,
+        group: Group::App,
+        allowed: "on or off",
+        about: "Looks for a newer DayShift Resolver once at launch. Nothing downloads until you \
+                choose to install it.",
+        get: |settings| on_off(settings.check_updates),
+        set: |settings, value| {
+            settings.check_updates = toggle("check_updates", value)?;
+            Ok(())
+        },
+        hidden: false,
+    },
+    Key {
+        name: "ping_every",
+        title: "Direct ping interval (seconds)",
+        kind: Kind::Number,
+        group: Group::Advanced,
+        allowed: "0 to 300",
+        about: "How often DayShift Resolver pings the pick for the Direct counter. 0 stops all ping \
+                traffic.",
+        get: |settings| settings.ping_every.to_string(),
+        set: |settings, value| {
+            settings.ping_every = number("ping_every", value, "0 to 300", |n| n <= 300)?;
+            Ok(())
+        },
+        hidden: false,
+    },
+    Key {
+        name: "refresh_minutes",
+        title: "Relay refresh (minutes)",
+        kind: Kind::Number,
+        group: Group::Advanced,
+        allowed: "0, or 5 to 1440",
+        about: "How often the relay list is fetched from Steam. 0 is manual, which also stops \
+                DayShift Resolver repairing removed filters on its own.",
+        get: |settings| settings.refresh_minutes.to_string(),
+        set: |settings, value| {
+            settings.refresh_minutes = number("refresh_minutes", value, "0, or 5 to 1440", |n| {
+                n == 0 || (5..=1440).contains(&n)
+            })?;
+            Ok(())
+        },
+        hidden: false,
+    },
+    Key {
+        name: "report_every",
+        title: "Report interval (seconds)",
+        kind: Kind::Number,
+        group: Group::Advanced,
+        allowed: "1 to 3600",
+        about: "How often the console report repeats while it's running.",
+        get: |settings| settings.report_every.to_string(),
+        set: |settings, value| {
+            settings.report_every = number("report_every", value, "1 to 3600", |n| {
+                (1..=3600).contains(&n)
+            })?;
+            Ok(())
+        },
+        hidden: false,
+    },
+    Key {
+        name: "report_on_open",
+        title: "Start the report with the console",
+        kind: Kind::Toggle,
+        group: Group::Advanced,
+        allowed: "on or off",
+        about: "Starts the report and the blocked traffic watcher when the console opens. Off \
+                keeps the console quiet until you run start report.",
+        get: |settings| on_off(settings.report_on_open),
+        set: |settings, value| {
+            settings.report_on_open = toggle("report_on_open", value)?;
+            Ok(())
+        },
+        hidden: false,
+    },
+    Key {
         name: "log_path",
         title: "Game log path",
         kind: Kind::Path,
+        group: Group::Advanced,
         allowed: "auto or a file path",
         about: "The console.log for the report and the route counter. auto finds Deadlock's log. \
                 Set a path to read another game's log.",
@@ -178,6 +213,7 @@ const KEYS: &[Key] = &[
         name: "setup_done",
         title: "First run finished",
         kind: Kind::Toggle,
+        group: Group::App,
         allowed: "on or off",
         about: "Whether the first run screen has been finished or skipped.",
         get: |settings| on_off(settings.setup_done),
@@ -195,6 +231,7 @@ pub struct Row {
     pub key: &'static str,
     pub title: &'static str,
     pub kind: Kind,
+    pub group: Group,
     pub value: String,
     pub allowed: &'static str,
     pub about: &'static str,
@@ -215,6 +252,8 @@ pub struct Settings {
     pub theme: String,
     /// Whether the first run screen has been finished or skipped.
     pub setup_done: bool,
+    /// Whether to look for a newer version once at launch.
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
@@ -230,6 +269,7 @@ impl Default for Settings {
             log_path: None,
             theme: "system".to_string(),
             setup_done: false,
+            check_updates: true,
         }
     }
 }
@@ -283,6 +323,7 @@ impl Settings {
                 key: key.name,
                 title: key.title,
                 kind: key.kind,
+                group: key.group,
                 value: (key.get)(self),
                 allowed: key.allowed,
                 about: key.about,
@@ -396,6 +437,34 @@ mod tests {
         assert!(!settings.report_on_open);
         assert!(!settings.clear_on_exit);
         assert!(!settings.hold_in_game);
+        assert!(!settings.setup_done);
+        assert!(settings.check_updates);
+    }
+
+    #[test]
+    fn settings_are_split_between_the_two_screens() {
+        let rows = Settings::default().rows();
+        let of = |group| -> Vec<&str> {
+            rows.iter()
+                .filter(|row| row.group == group)
+                .map(|row| row.key)
+                .collect()
+        };
+        assert_eq!(
+            of(Group::Playing),
+            ["backup", "hold_in_game", "clear_on_exit"]
+        );
+        assert_eq!(of(Group::App), ["theme", "check_updates"]);
+        assert_eq!(
+            of(Group::Advanced),
+            [
+                "ping_every",
+                "refresh_minutes",
+                "report_every",
+                "report_on_open",
+                "log_path"
+            ]
+        );
     }
 
     #[test]

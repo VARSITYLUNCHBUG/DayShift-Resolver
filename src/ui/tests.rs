@@ -50,12 +50,23 @@ impl Firewall for FakeFirewall {
 }
 
 fn harness(firewall: FakeFirewall) -> Harness<'static, App> {
+    harness_with(firewall, false)
+}
+
+/// `fresh` starts the first run what it is on a new PC.
+fn harness_with(firewall: FakeFirewall, fresh: bool) -> Harness<'static, App> {
     let ctx = egui::Context::default();
-    theme::install(&ctx);
-    let app = App::start(ctx, |host| session::spawn_offline(firewall, host));
+    let app = App::start(ctx, |host| {
+        if fresh {
+            session::spawn_offline_fresh(firewall, host)
+        } else {
+            session::spawn_offline(firewall, host)
+        }
+    });
     app.session().inject_relays(sdr::parse(RELAYS).unwrap());
     let mut harness = Harness::builder()
-        .with_size(egui::vec2(720.0, 700.0))
+        .with_size(egui::vec2(760.0, 760.0))
+        .with_context_setup(theme::install)
         .build_ui_state(|ui, app: &mut App| app.show(ui), app);
     wait(&mut harness, |app| app.is_loaded());
     harness
@@ -106,8 +117,44 @@ fn an_idle_window_stops_repainting_on_every_page() {
         harness.run();
     }
     harness.event(egui::Event::Text("`".to_string()));
-    wait(&mut harness, |app| app.page() == Page::Console);
+    wait(&mut harness, |app| app.console_open());
     harness.run();
+}
+
+#[test]
+fn the_first_run_is_three_skippable_steps() {
+    let mut harness = harness_with(FakeFirewall::default(), true);
+    assert_eq!(harness.state().page(), Page::Welcome);
+    harness.get_by_label("Set up in three short steps");
+    harness.get_by_label("Check for updates at launch");
+    harness.get_by_label("Next").click();
+    harness.run();
+    harness.get_by_label("Steam launch options");
+    harness.get_by_label("Copy launch options");
+    harness.get_by_label("Check again");
+    harness.get_by_label("Next").click();
+    harness.run();
+    search(&mut harness, "sgp");
+    press(&mut harness, Key::Enter);
+    wait(&mut harness, |app| pick(app) == "sgp");
+    harness.get_by_label("Finish").click();
+    wait(&mut harness, |app| {
+        app.page() == Page::Home && app.data().is_some_and(|data| data.status.setup_done)
+    });
+    assert!(harness.state().welcome_step() == 2);
+}
+
+#[test]
+fn skipping_the_first_run_never_asks_again() {
+    let mut harness = harness_with(FakeFirewall::default(), true);
+    harness.get_by_label("Skip setup").click();
+    wait(&mut harness, |app| app.page() == Page::Home);
+    assert!(
+        harness
+            .state()
+            .data()
+            .is_some_and(|data| data.status.setup_done)
+    );
 }
 
 #[test]
@@ -245,26 +292,40 @@ fn no_block_clears_a_pick() {
 }
 
 #[test]
-fn f_keys_switch_pages_and_esc_returns_to_status() {
+fn the_clear_block_button_removes_the_pick() {
+    let firewall = FakeFirewall::default();
+    let mut harness = harness(firewall.clone());
+    search(&mut harness, "sgp");
+    press(&mut harness, Key::Enter);
+    wait(&mut harness, |app| pick(app) == "sgp");
+    harness.get_by_label("Clear block").click();
+    wait(&mut harness, |app| pick(app).is_empty());
+    assert_eq!(firewall.stamp(), None);
+}
+
+#[test]
+fn f_keys_switch_pages_and_esc_returns_home() {
     let mut harness = harness(FakeFirewall::default());
-    assert_eq!(harness.state().page(), Page::Status);
+    assert_eq!(harness.state().page(), Page::Home);
     press(&mut harness, Key::F1);
     assert_eq!(harness.state().page(), Page::Help);
     press(&mut harness, Key::F2);
     assert_eq!(harness.state().page(), Page::Settings);
     press(&mut harness, Key::F3);
-    assert_eq!(harness.state().page(), Page::Report);
+    assert_eq!(harness.state().page(), Page::Advanced);
     press(&mut harness, Key::Escape);
-    assert_eq!(harness.state().page(), Page::Status);
+    assert_eq!(harness.state().page(), Page::Home);
 }
 
 #[test]
-fn backtick_opens_the_console_and_never_types() {
+fn backtick_opens_and_closes_the_console() {
     let mut harness = harness(FakeFirewall::default());
     harness.event(egui::Event::Text("`".to_string()));
-    wait(&mut harness, |app| app.page() == Page::Console);
+    wait(&mut harness, |app| app.console_open());
+    assert_eq!(harness.state().page(), Page::Advanced);
     harness.event(egui::Event::Text("`".to_string()));
-    wait(&mut harness, |app| app.page() == Page::Status);
+    wait(&mut harness, |app| !app.console_open());
+    assert_eq!(harness.state().page(), Page::Advanced);
 }
 
 #[test]
@@ -272,7 +333,7 @@ fn the_console_runs_a_typed_command() {
     let firewall = FakeFirewall::default();
     let mut harness = harness(firewall.clone());
     harness.event(egui::Event::Text("`".to_string()));
-    wait(&mut harness, |app| app.page() == Page::Console);
+    wait(&mut harness, |app| app.console_open());
     harness.step();
     harness.step();
     harness.event(egui::Event::Text("set pick fra".to_string()));
@@ -287,21 +348,24 @@ fn the_console_runs_a_typed_command() {
 fn esc_in_the_console_clears_a_typed_line_first() {
     let mut harness = harness(FakeFirewall::default());
     harness.event(egui::Event::Text("`".to_string()));
-    wait(&mut harness, |app| app.page() == Page::Console);
+    wait(&mut harness, |app| app.console_open());
     harness.step();
     harness.step();
     harness.event(egui::Event::Text("set".to_string()));
     harness.step();
     harness.step();
     press(&mut harness, Key::Escape);
-    assert_eq!(harness.state().page(), Page::Console);
+    assert_eq!(harness.state().page(), Page::Advanced);
+    assert!(harness.state().console_open());
     press(&mut harness, Key::Escape);
-    wait(&mut harness, |app| app.page() == Page::Status);
+    wait(&mut harness, |app| {
+        app.page() == Page::Home && !app.console_open()
+    });
 }
 
 fn open_console(harness: &mut Harness<'static, App>) {
     harness.event(egui::Event::Text("`".to_string()));
-    wait(harness, |app| app.page() == Page::Console);
+    wait(harness, |app| app.console_open());
     harness.step();
     harness.step();
 }
@@ -329,11 +393,7 @@ fn tab_and_history_work_in_the_console() {
     press(&mut harness, Key::ArrowUp);
     harness.step();
     assert_eq!(prompt_text(&harness), "list servers");
-    assert_eq!(
-        harness.state().page(),
-        Page::Console,
-        "keys stay in the prompt"
-    );
+    assert!(harness.state().console_open(), "keys stay in the prompt");
 }
 
 #[test]
@@ -372,11 +432,13 @@ fn text_set_from_outside_opens_the_search() {
 fn leaving_the_console_by_f_key_stops_its_report() {
     let mut harness = harness(FakeFirewall::default());
     harness.event(egui::Event::Text("`".to_string()));
-    wait(&mut harness, |app| app.page() == Page::Console);
+    wait(&mut harness, |app| app.console_open());
     press(&mut harness, Key::F1);
-    assert_eq!(harness.state().page(), Page::Help);
+    wait(&mut harness, |app| {
+        app.page() == Page::Help && !app.console_open()
+    });
     harness.event(egui::Event::Text("`".to_string()));
-    wait(&mut harness, |app| app.page() == Page::Console);
+    wait(&mut harness, |app| app.console_open());
 }
 
 #[test]
@@ -435,9 +497,10 @@ fn setting(app: &App, key: &str) -> String {
 #[test]
 fn settings_save_good_values_and_explain_bad_ones() {
     let mut harness = harness(FakeFirewall::default());
-    press(&mut harness, Key::F2);
+    press(&mut harness, Key::F3);
+    wait(&mut harness, |app| app.is_loaded());
     harness.step();
-    let label = "Direct ping interval (s)";
+    let label = "Direct ping interval (seconds)";
     type_into(&mut harness, label, "30");
     wait(&mut harness, |app| setting(app, "ping_every") == "30");
     let until = Instant::now() + Duration::from_secs(5);
@@ -465,18 +528,45 @@ fn settings_save_good_values_and_explain_bad_ones() {
 }
 
 #[test]
-fn the_settings_form_shows_every_setting() {
+fn the_settings_form_shows_the_plain_groups() {
     let mut harness = harness(FakeFirewall::default());
     press(&mut harness, Key::F2);
     harness.step();
+    harness.get_by_label("Playing");
+    harness.get_by_label("App");
     for title in [
-        "Default backup site",
-        "Direct ping interval (s)",
+        "Default backup server",
+        "Hold updates while a game runs",
+        "Remove the block when I close",
+        "Theme",
+        "Check for updates",
+    ] {
+        assert!(
+            harness.query_all_by_label(title).next().is_some(),
+            "{title}"
+        );
+    }
+    assert!(harness.query_all_by_label("About").next().is_some());
+    assert!(
+        harness
+            .query_all_by_label("Direct ping interval (seconds)")
+            .next()
+            .is_none(),
+        "technical settings stay behind Advanced"
+    );
+}
+
+#[test]
+fn advanced_shows_the_technical_settings() {
+    let mut harness = harness(FakeFirewall::default());
+    press(&mut harness, Key::F3);
+    harness.step();
+    harness.step();
+    for title in [
+        "Direct ping interval (seconds)",
         "Relay refresh (minutes)",
-        "Hold filter updates in game",
-        "Console report interval (s)",
-        "Report when console opens",
-        "Remove block on exit",
+        "Report interval (seconds)",
+        "Start the report with the console",
         "Game log path",
     ] {
         assert!(
@@ -484,7 +574,6 @@ fn the_settings_form_shows_every_setting() {
             "{title}"
         );
     }
-    assert!(harness.query_all_by_label("Theme").next().is_some());
 }
 
 #[test]
@@ -517,11 +606,12 @@ fn the_theme_setting_changes_the_window() {
 fn it_works_with_no_exitlag_no_steam_and_no_log() {
     let mut harness = harness(FakeFirewall::default());
     assert!(
-        harness.query_by_label("Direct").is_none(),
-        "nothing to ping"
+        harness.query_by_label("Direct").is_some(),
+        "the row says there's nothing to ping"
     );
     harness.get_by_label("Game");
     harness.get_by_label("Connection Hold");
+    harness.get_by_label("Backup");
     assert_eq!(harness.query_all_by_label("No log").count(), 2);
     assert!(harness.query_by_label_contains("ExitLag").is_none());
     search(&mut harness, "sgp");
@@ -560,7 +650,8 @@ fn screenshots() {
             .unwrap()
             .unwrap();
         let mut harness = Harness::builder()
-            .with_size(egui::vec2(720.0, 700.0))
+            .with_size(egui::vec2(760.0, 760.0))
+            .with_context_setup(theme::install)
             .wgpu()
             .build_ui_state(|ui, app: &mut App| app.show(ui), app);
         wait(&mut harness, |app| {
@@ -580,7 +671,7 @@ fn screenshots() {
                 .save(folder.join(format!("{theme_name}-{name}.png")))
                 .unwrap();
         };
-        shot(&mut harness, "status");
+        shot(&mut harness, "home");
         search(&mut harness, "");
         shot(&mut harness, "list");
         harness.event(egui::Event::Text("frank".to_string()));
@@ -598,13 +689,7 @@ fn screenshots() {
         state.direct = crate::monitor::Direct::Ms(351);
         harness.state().session().inject_monitor(state);
         wait(&mut harness, |app| hold(app).as_deref() == Some("Ready"));
-        shot(&mut harness, "chips");
-        harness.get_by_label("Ready").hover();
-        for _ in 0..10 {
-            harness.step();
-            std::thread::sleep(Duration::from_millis(60));
-        }
-        shot(&mut harness, "tooltip");
+        shot(&mut harness, "ready");
         press(&mut harness, Key::F1);
         std::thread::sleep(Duration::from_millis(100));
         shot(&mut harness, "help");
@@ -612,10 +697,10 @@ fn screenshots() {
         shot(&mut harness, "settings");
         press(&mut harness, Key::F3);
         std::thread::sleep(Duration::from_millis(200));
-        shot(&mut harness, "report");
+        shot(&mut harness, "advanced");
         press(&mut harness, Key::Escape);
         harness.event(egui::Event::Text("`".to_string()));
-        wait(&mut harness, |app| app.page() == Page::Console);
+        wait(&mut harness, |app| app.console_open());
         harness.event(egui::Event::Text("help".to_string()));
         harness.step();
         harness.key_press(Key::Enter);
@@ -656,7 +741,7 @@ fn game_state(
     }
 }
 
-/// The Connection Hold chip's value.
+/// The Connection Hold row's value.
 fn hold(app: &App) -> Option<String> {
     let data = app.data()?;
     let chip = data
@@ -680,16 +765,21 @@ fn the_header_says_when_the_game_measured_before_the_pick() {
     wait(&mut harness, |app| {
         hold(app).as_deref() == Some("Restart game")
     });
-    harness.get_by_label("Restart game").hover();
+    let restart = harness
+        .query_all_by_label("Restart game")
+        .next()
+        .expect("the hold row");
+    restart.hover();
     for _ in 0..20 {
         harness.step();
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     assert!(
         harness
-            .query_by_label_contains("only measures when it starts")
+            .query_all_by_label_contains("only measures when it starts")
+            .next()
             .is_some(),
-        "the chip explains itself on hover"
+        "the value explains itself on hover"
     );
 
     harness
@@ -700,7 +790,7 @@ fn the_header_says_when_the_game_measured_before_the_pick() {
 }
 
 #[test]
-fn a_pick_mid_match_waits_and_the_header_says_so() {
+fn a_pick_mid_match_waits_and_can_be_switched_or_cancelled() {
     let firewall = FakeFirewall::default();
     let mut harness = harness(firewall.clone());
     search(&mut harness, "sgp");
@@ -719,6 +809,11 @@ fn a_pick_mid_match_waits_and_the_header_says_so() {
     });
     assert_eq!(pick(harness.state()), "sgp", "the match isn't cut");
     assert!(firewall.stamp().unwrap().starts_with("sgp "));
+    assert!(
+        harness
+            .query_by_label_contains("applies after this match")
+            .is_some()
+    );
 
     session.inject_monitor(game_state(
         Some((crate::analysis::RouteState::LastMatch, "sgp")),
@@ -726,4 +821,29 @@ fn a_pick_mid_match_waits_and_the_header_says_so() {
     ));
     wait(&mut harness, |app| pick(app) == "jnb");
     assert!(firewall.stamp().unwrap().starts_with("jnb "));
+}
+
+#[test]
+fn a_pending_pick_can_be_cancelled_from_home() {
+    let firewall = FakeFirewall::default();
+    let mut harness = harness(firewall.clone());
+    search(&mut harness, "sgp");
+    press(&mut harness, Key::Enter);
+    wait(&mut harness, |app| pick(app) == "sgp");
+    let session = harness.state().session().clone();
+    session.inject_monitor(game_state(
+        Some((crate::analysis::RouteState::InMatch, "sgp")),
+        "sgp=119",
+    ));
+    wait(&mut harness, |app| hold(app).as_deref() == Some("In match"));
+    search(&mut harness, "jnb");
+    press(&mut harness, Key::Enter);
+    wait(&mut harness, |app| {
+        hold(app).as_deref() == Some("jnb after match")
+    });
+    harness.get_by_label("Cancel").click();
+    wait(&mut harness, |app| {
+        app.data().is_some_and(|data| data.status.pending.is_none())
+    });
+    assert_eq!(pick(harness.state()), "sgp");
 }

@@ -221,7 +221,7 @@ impl Picker {
             .show(|ui| {
                 ui.set_width(width - 2.0 * ui.spacing().window_margin.leftf());
                 if rows.is_empty() {
-                    let muted = theme::palette(ui.visuals().dark_mode).muted;
+                    let muted = theme::of(ui).muted;
                     ui.colored_label(muted, "No matching servers");
                     return;
                 }
@@ -247,7 +247,7 @@ impl Picker {
 
     /// Draws one row, and returns its code if it was clicked.
     fn row(&mut self, ui: &mut Ui, index: usize, row: &Row) -> Option<String> {
-        let colours = theme::palette(ui.visuals().dark_mode);
+        let colours = theme::of(ui);
         let width = ui.available_width();
         let font = TextStyle::Body.resolve(ui.style());
         if row.is_header() {
@@ -272,16 +272,12 @@ impl Picker {
             self.highlight = Some(index);
         }
         if highlighted {
-            ui.painter().rect_filled(rect, 4.0, colours.accent);
+            ui.painter().rect_filled(rect, 8.0, colours.raised);
         }
         if highlighted && self.reveal {
             ui.scroll_to_rect(rect, None);
         }
-        let text = if highlighted {
-            colours.on_accent
-        } else {
-            colours.text
-        };
+        let text = colours.text;
         ui.painter().text(
             rect.left_center() + Vec2::new(INDENT, 0.0),
             Align2::LEFT_CENTER,

@@ -187,6 +187,8 @@ mod tests {
             monitor: Monitor::default(),
             pending: None,
             view: GameView::Unknown,
+            setup_done: false,
+            check_updates: false,
         }
     }
 

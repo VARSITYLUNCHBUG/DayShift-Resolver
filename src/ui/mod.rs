@@ -1,11 +1,16 @@
 //! The window, built on egui. This file starts it and reports anything that stops it starting, using
 //! plain message boxes because there may be no working window to show them in.
 
+mod advanced;
 mod app;
-mod pages;
+mod help;
+mod home;
+mod notice;
 mod picker;
 mod rows;
+mod settings;
 mod theme;
+mod welcome;
 
 #[cfg(test)]
 mod tests;
@@ -43,8 +48,8 @@ use windows_sys::w;
 const APP_NAME: &str = "DayShift Resolver";
 const ICON: &[u8] = include_bytes!("../../assets/icon-64.rgba");
 const ICON_SIZE: u32 = 64;
-const WINDOW_SIZE: [f32; 2] = [720.0, 700.0];
-const MIN_SIZE: [f32; 2] = [560.0, 480.0];
+const WINDOW_SIZE: [f32; 2] = [760.0, 760.0];
+const MIN_SIZE: [f32; 2] = [600.0, 540.0];
 /// Forces the Windows software renderer, for testing and for machines with a bad graphics driver.
 const RENDERER_OVERRIDE: &str = "DL_CONN_RS_RENDERER";
 const EVENT_MODIFY_STATE: u32 = 2;

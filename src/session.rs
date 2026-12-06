@@ -100,6 +100,10 @@ pub struct Status {
     pub view: GameView,
     /// What a switch still needs.
     pub hold: Hold,
+    /// Whether the first run is finished or skipped.
+    pub setup_done: bool,
+    /// Whether to look for an update once at launch.
+    pub check_updates: bool,
 }
 
 impl Status {
@@ -401,9 +405,21 @@ pub fn spawn(firewall: impl Firewall, host: impl Host) -> Handle {
     handle
 }
 
-/// A session with no fetching and no monitor, so UI tests need no network and send no pings.
+/// A session with no fetching and no monitor, so UI tests need no network and send no pings. The
+/// first run is already done, because every other test starts from Home.
 #[cfg(test)]
 pub fn spawn_offline(firewall: impl Firewall, host: impl Host) -> Handle {
+    offline(firewall, host, true)
+}
+
+/// A session that has never been set up, for the first-run tests.
+#[cfg(test)]
+pub fn spawn_offline_fresh(firewall: impl Firewall, host: impl Host) -> Handle {
+    offline(firewall, host, false)
+}
+
+#[cfg(test)]
+fn offline(firewall: impl Firewall, host: impl Host, setup_done: bool) -> Handle {
     let (tx, rx) = channel();
     let (wake, wake_rx) = channel();
     let mut session = Session::new(firewall, host, wake);
@@ -413,6 +429,8 @@ pub fn spawn_offline(firewall: impl Firewall, host: impl Host) -> Handle {
         (false, log)
     };
     session.open = |_| Ok(());
+    session.settings.setup_done = setup_done;
+    session.settings.check_updates = false;
     let handle = Handle {
         tx,
         servers: session.servers.clone(),
@@ -935,6 +953,8 @@ impl<F: Firewall, H: Host> Session<F, H> {
             hold: monitor::hold(&self.pick, pending.is_some(), view, &self.monitor),
             pending,
             view,
+            setup_done: self.settings.setup_done,
+            check_updates: self.settings.check_updates,
         }
     }
 
