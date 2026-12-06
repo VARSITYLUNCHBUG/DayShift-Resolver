@@ -40,22 +40,74 @@ pub type Pops = BTreeMap<String, Pop>;
 /// Relay addresses to block, grouped by PoP.
 pub type Blocks<'a> = BTreeMap<&'a str, Vec<Ipv4Addr>>;
 
-/// Ignores addresses that could never be a relay, so a bad config can't cut off the LAN.
+/// A config should never need this much. A damaged or hostile response is refused, so the last
+/// good relay list stays in use.
+const MAX_SITES: usize = 512;
+const MAX_RELAYS: usize = 8192;
+const MAX_DESC_CHARS: usize = 80;
+
+/// Ignores addresses that could never be a relay, so a bad config can't cut off the LAN. Reserved,
+/// carrier-grade NAT and documentation ranges are included: blocking them can break the user's own
+/// internet without ever reaching a Valve relay.
 fn routable(ip: &Ipv4Addr) -> bool {
+    let octets = ip.octets();
     !(ip.is_private()
         || ip.is_loopback()
         || ip.is_link_local()
         || ip.is_multicast()
         || ip.is_broadcast()
-        || ip.is_unspecified())
+        || ip.is_unspecified()
+        || octets[0] == 0
+        || (octets[0] == 100 && (64..=127).contains(&octets[1]))
+        || (octets[0] == 192 && octets[1] == 0 && matches!(octets[2], 0 | 2))
+        || (octets[0] == 192 && octets[1] == 88 && octets[2] == 99)
+        || (octets[0] == 198 && matches!(octets[1], 18 | 19))
+        || (octets[0] == 198 && octets[1] == 51 && octets[2] == 100)
+        || (octets[0] == 203 && octets[1] == 0 && octets[2] == 113)
+        || octets[0] >= 240)
+}
+
+/// A PoP code goes into the stamp, the picker and WFP object names, so it must be short and plain.
+fn valid_code(code: &str) -> bool {
+    !code.is_empty() && code.len() <= 12 && code.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+/// A description is shown in the UI and written to the log. Control characters could forge log
+/// lines, and an unbounded string could stall the window.
+fn clean_desc(desc: Option<String>, code: &str) -> String {
+    let text: String = desc
+        .unwrap_or_default()
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(MAX_DESC_CHARS)
+        .collect();
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        code.to_string()
+    } else {
+        text
+    }
 }
 
 /// Keeps only PoPs with usable relays; many entries are partner stubs with none.
 pub fn parse(body: &str) -> Result<Pops, String> {
     let raw: RawConfig = json::from_str(body).map_err(|_| "malformed SDR config".to_string())?;
+    if raw.pops.len() > MAX_SITES {
+        return Err("SDR config has too many sites".to_string());
+    }
+    let total: usize = raw
+        .pops
+        .values()
+        .filter_map(|pop| pop.relays.as_ref())
+        .map(Vec::len)
+        .sum();
+    if total > MAX_RELAYS {
+        return Err("SDR config has too many relays".to_string());
+    }
     let pops: Pops = raw
         .pops
         .into_iter()
+        .filter(|(code, _)| valid_code(code))
         .filter_map(|(code, pop)| {
             let ips: BTreeSet<Ipv4Addr> = pop
                 .relays?
@@ -63,7 +115,7 @@ pub fn parse(body: &str) -> Result<Pops, String> {
                 .filter_map(|relay| relay.ipv4.as_deref()?.parse().ok())
                 .filter(routable)
                 .collect();
-            let desc = pop.desc.unwrap_or_else(|| code.clone());
+            let desc = clean_desc(pop.desc, &code);
             (!ips.is_empty()).then_some((code, Pop { desc, ips }))
         })
         .collect();
@@ -291,5 +343,61 @@ mod tests {
             sites_in_stamp(&stamp(&["fra", "waw"], &blocks)),
             ("fra".to_string(), Some("waw".to_string()))
         );
+    }
+
+    #[test]
+    fn only_global_unicast_addresses_can_be_relays() {
+        for text in [
+            "0.1.2.3",
+            "10.0.0.1",
+            "100.64.0.1",
+            "127.0.0.1",
+            "169.254.1.1",
+            "192.0.0.1",
+            "192.0.2.1",
+            "192.168.1.1",
+            "198.18.0.1",
+            "198.51.100.1",
+            "203.0.113.1",
+            "224.0.0.1",
+            "240.0.0.1",
+            "255.255.255.255",
+        ] {
+            assert!(!routable(&text.parse().unwrap()), "{text}");
+        }
+        for text in ["1.1.1.1", "8.8.8.8", "155.133.226.75"] {
+            assert!(routable(&text.parse().unwrap()), "{text}");
+        }
+    }
+
+    #[test]
+    fn odd_site_codes_are_dropped_and_descriptions_cleaned() {
+        let pops = parse(
+            r#"{"pops":{
+                "fra":{"desc":"a\u0001b","relays":[{"ipv4":"1.1.1.1"}]},
+                "fra bad":{"desc":"no","relays":[{"ipv4":"2.2.2.2"}]},
+                "fra+bad":{"desc":"no","relays":[{"ipv4":"3.3.3.3"}]},
+                "fra2":{"relays":[{"ipv4":"4.4.4.4"}]}
+            }}"#,
+        )
+        .unwrap();
+        assert_eq!(pops.keys().collect::<Vec<_>>(), ["fra", "fra2"]);
+        assert_eq!(pops["fra"].desc, "a b");
+        assert_eq!(pops["fra2"].desc, "fra2");
+    }
+
+    #[test]
+    fn an_oversized_site_list_is_refused_whole() {
+        let mut body = String::from(r#"{"pops":{"#);
+        for index in 0..=MAX_SITES {
+            if index > 0 {
+                body.push(',');
+            }
+            body.push_str(&format!(
+                r#""s{index}":{{"relays":[{{"ipv4":"1.1.1.1"}}]}}"#
+            ));
+        }
+        body.push_str("}}");
+        assert!(parse(&body).unwrap_err().contains("too many sites"));
     }
 }

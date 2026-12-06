@@ -19,6 +19,8 @@
 - [ExitLag](ExitLag)
 - [Troubleshooting](Troubleshooting)
 - [Privacy](Privacy)
+- [Security policy](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/blob/main/SECURITY.md)
 - [Glossary](Glossary)
 - [Building from source](Building-from-Source)
 - [Release notes 1.0.0](Release-Notes-1.0.0)
+- [Release notes 1.0.1](Release-Notes-1.0.1)

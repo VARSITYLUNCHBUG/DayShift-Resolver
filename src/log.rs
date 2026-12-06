@@ -4,9 +4,13 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::mem::zeroed;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use windows_sys::Win32::Foundation::SYSTEMTIME;
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT,
+};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
 /// Enough history to replay when the console first opens, without growing forever if it never does.
@@ -36,10 +40,22 @@ struct LogFile {
 
 impl LogFile {
     fn open(path: PathBuf) -> std::io::Result<Self> {
+        let path = crate::diag::local_path(&path)
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder)?;
         }
-        let file = OpenOptions::new().create(true).append(true).open(&path)?;
+        let file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(&path)?;
+        if file.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "the log file is a link",
+            ));
+        }
         let written = file.metadata()?.len();
         Ok(Self {
             path,

@@ -911,6 +911,9 @@ impl<F: Firewall, H: Host> Session<F, H> {
         if key == "backup" && !value.trim().eq_ignore_ascii_case("none") && !self.pops.is_empty() {
             self.known(&value.trim().to_lowercase())?;
         }
+        if key == "log_path" {
+            diag::validate_log_path(value)?;
+        }
         self.settings.set(key, value)?;
         self.apply_setting(key);
         self.save_settings()?;

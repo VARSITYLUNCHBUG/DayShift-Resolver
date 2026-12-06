@@ -23,14 +23,19 @@ use app::App;
 use eframe::egui::{self, Context, ViewportCommand};
 use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew};
 use eframe::wgpu;
+use std::mem::size_of;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::Duration;
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, RECT, WPARAM,
+    CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, LocalFree, RECT, WPARAM,
 };
+use windows_sys::Win32::Security::Authorization::{
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 use windows_sys::Win32::System::LibraryLoader::{
     GetModuleHandleW, LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories,
 };
@@ -63,6 +68,37 @@ pub(crate) fn release_mutex() {
     let handle = MUTEX.swap(0, Ordering::SeqCst);
     if handle != 0 {
         unsafe { CloseHandle(handle as _) };
+    }
+}
+
+/// A security descriptor that only admits SYSTEM and Administrators. A non-elevated process is not
+/// allowed to create the single-copy objects first, signal the show event, or deny this app access.
+fn secure_attributes() -> Option<(SECURITY_ATTRIBUTES, *mut std::ffi::c_void)> {
+    let mut descriptor: *mut std::ffi::c_void = null_mut();
+    let ok = unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            w!("D:P(A;;GA;;;SY)(A;;GA;;;BA)"),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            null_mut(),
+        )
+    };
+    if ok == 0 || descriptor.is_null() {
+        return None;
+    }
+    Some((
+        SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor,
+            bInheritHandle: 0,
+        },
+        descriptor,
+    ))
+}
+
+fn free_descriptor(descriptor: *mut std::ffi::c_void) {
+    if !descriptor.is_null() {
+        unsafe { LocalFree(descriptor) };
     }
 }
 
@@ -151,8 +187,14 @@ fn graphics() -> WgpuConfiguration {
 /// Lets a later launch bring this one forward. A named event is used because the window class name
 /// belongs to the windowing library.
 fn listen_for_second_launch(ctx: Context) {
-    let event = unsafe { CreateEventW(null(), 0, 0, w!("Global\\dl-conn-rs-show")) } as usize;
+    let Some((attributes, descriptor)) = secure_attributes() else {
+        log!("couldn't create the second-launch event's security descriptor");
+        return;
+    };
+    let event = unsafe { CreateEventW(&attributes, 0, 0, w!("Global\\dl-conn-rs-show")) } as usize;
+    free_descriptor(descriptor);
     if event == 0 {
+        log!("couldn't create the second-launch event");
         return;
     }
     thread::spawn(move || {
@@ -348,8 +390,24 @@ pub fn run() {
     install_panic_handler();
     unsafe {
         // Filters are machine-wide, so two copies anywhere on this PC would fight over them.
-        let mutex = CreateMutexW(null(), 0, w!("Global\\dl-conn-rs"));
-        if GetLastError() == ERROR_ALREADY_EXISTS {
+        let Some((attributes, descriptor)) = secure_attributes() else {
+            message(
+                "DayShift Resolver couldn't create its single-copy lock. Restart the PC and try again.",
+            );
+            return;
+        };
+        let mutex = CreateMutexW(&attributes, 0, w!("Global\\dl-conn-rs"));
+        let error = GetLastError();
+        free_descriptor(descriptor);
+        if mutex.is_null() {
+            message(
+                "DayShift Resolver couldn't create its single-copy lock. Another process may be holding \
+                 it, so the app stopped rather than run two copies. Restart the PC and try again.",
+            );
+            return;
+        }
+        if error == ERROR_ALREADY_EXISTS {
+            CloseHandle(mutex);
             ask_first_launch_to_show();
             return;
         }
@@ -416,6 +474,17 @@ mod adapter_tests {
     #[test]
     fn the_window_icon_matches_its_size() {
         assert_eq!(ICON.len() as u32, ICON_SIZE * ICON_SIZE * 4);
+    }
+
+    #[test]
+    fn the_single_copy_objects_are_admin_only() {
+        let (attributes, descriptor) = secure_attributes().expect("the admin-only DACL is valid");
+        assert!(!descriptor.is_null());
+        assert_eq!(
+            attributes.nLength as usize,
+            std::mem::size_of::<SECURITY_ATTRIBUTES>()
+        );
+        free_descriptor(descriptor);
     }
 
     #[test]

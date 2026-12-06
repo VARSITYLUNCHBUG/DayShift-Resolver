@@ -2,9 +2,9 @@
 
 use crate::analysis::{self, Context};
 use crate::command::Target;
-use crate::from_wide;
 use crate::sdr::{Pops, blocklist};
 use crate::wfp::DROPS;
+use crate::{from_wide, wide};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
@@ -12,20 +12,22 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::mem::{size_of, zeroed};
 use std::net::Ipv4Addr;
 use std::os::windows::ffi::OsStringExt;
-use std::os::windows::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::NetworkManagement::IpHelper::*;
 use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR_INET};
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ,
+    FILE_SHARE_WRITE, GetDriveTypeW,
 };
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW,
 };
+use windows_sys::Win32::System::WindowsProgramming::{DRIVE_FIXED, DRIVE_RAMDISK, DRIVE_REMOVABLE};
 use windows_sys::Win32::UI::Shell::{
     FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_ProgramFilesX86, FOLDERID_Windows,
     SHGetKnownFolderPath,
@@ -212,11 +214,69 @@ fn running() -> Option<Vec<(String, u32)>> {
 }
 
 /// Opens a file the game may hold open, or rewrite, while it's being read.
+/// A path the app may read. The app runs as administrator, so a UNC path would make Windows send
+/// the administrator's credentials to a remote SMB server. A junction could turn a local-looking
+/// path into one. This refuses both, and anything that is not a local disk.
+pub fn local_path(path: &Path) -> Result<PathBuf, String> {
+    let absolute =
+        std::path::absolute(path).map_err(|error| format!("That path can't be used: {error}."))?;
+    let prefix = match absolute.components().next() {
+        Some(Component::Prefix(prefix)) => prefix,
+        _ => return Err("That path must be on a local drive.".to_string()),
+    };
+    if !matches!(prefix.kind(), Prefix::Disk(_)) {
+        return Err(
+            "That path must be a normal local path, not a UNC, device or verbatim path."
+                .to_string(),
+        );
+    }
+    let root = format!("{}\\", prefix.as_os_str().to_string_lossy());
+    let kind = unsafe { GetDriveTypeW(wide(&root).as_ptr()) };
+    if !matches!(kind, DRIVE_FIXED | DRIVE_REMOVABLE | DRIVE_RAMDISK) {
+        return Err(
+            "That path must be on a fixed, removable or RAM disk, not a network drive.".to_string(),
+        );
+    }
+    // Walk every component without following it, so a junction or symbolic link pointing at a
+    // remote share is refused before Windows touches the share.
+    let mut current = PathBuf::new();
+    for component in absolute.components() {
+        current.push(component.as_os_str());
+        if let Ok(meta) = fs::symlink_metadata(&current)
+            && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        {
+            return Err("That path is a link or junction; choose a real file.".to_string());
+        }
+    }
+    Ok(absolute)
+}
+
+/// Checks a `log_path` setting before it is stored. `auto` is allowed; anything else must be local.
+pub fn validate_log_path(value: &str) -> Result<(), String> {
+    let value = value.trim().trim_matches('"');
+    if value.eq_ignore_ascii_case("auto") {
+        return Ok(());
+    }
+    local_path(Path::new(value)).map(|_| ())
+}
+
 pub fn open_shared(path: &Path) -> io::Result<File> {
-    OpenOptions::new()
+    let path =
+        local_path(path).map_err(|error| io::Error::new(io::ErrorKind::PermissionDenied, error))?;
+    let file = OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
-        .open(path)
+        // Open a link itself rather than its target, then refuse it. The check in local_path is
+        // repeated here because the file can be swapped between the check and the open.
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(&path)?;
+    if file.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the log path is a link or junction",
+        ));
+    }
+    Ok(file)
 }
 
 /// A folder Windows knows the real location of, wherever this PC keeps it.
@@ -312,6 +372,7 @@ fn steam_folders() -> Vec<PathBuf> {
         .flatten()
         .map(PathBuf::from)
         .chain(default)
+        .filter_map(|folder| local_path(&folder).ok())
         .filter(|folder| folder.is_dir())
         .collect();
     distinct(&mut folders);
@@ -333,6 +394,12 @@ fn distinct(folders: &mut Vec<PathBuf>) {
 
 /// Steam's text files are normally UTF-8, but one odd byte shouldn't hide a library.
 fn read_text(path: &Path) -> Option<String> {
+    const MAX_TEXT_BYTES: u64 = 2 << 20;
+    let path = local_path(path).ok()?;
+    let meta = fs::metadata(&path).ok()?;
+    if meta.len() > MAX_TEXT_BYTES {
+        return None;
+    }
     fs::read(path)
         .ok()
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
@@ -351,24 +418,29 @@ fn find_deadlock_log() -> Result<PathBuf, String> {
     let mut libraries = steam.clone();
     for folder in &steam {
         if let Some(vdf) = read_text(&folder.join(r"steamapps\libraryfolders.vdf")) {
-            libraries.extend(analysis::libraries(&vdf).into_iter().map(PathBuf::from));
+            libraries.extend(
+                analysis::libraries(&vdf)
+                    .into_iter()
+                    .filter_map(|path| local_path(Path::new(&path)).ok()),
+            );
         }
     }
     distinct(&mut libraries);
     libraries
         .iter()
-        .map(|library| {
+        .filter_map(|library| {
             let apps = library.join("steamapps");
             let manifest = apps.join(format!("appmanifest_{DEADLOCK_APP}.acf"));
             let folder = read_text(&manifest)
                 .and_then(|text| analysis::install_folder(&text))
                 .unwrap_or_else(|| DEADLOCK_FOLDER.to_string());
-            apps.join("common").join(folder).join(LOG_IN_GAME)
+            local_path(&apps.join("common").join(folder).join(LOG_IN_GAME)).ok()
         })
         .find(|path| path.is_file())
         .ok_or_else(|| {
             "Deadlock's console.log wasn't found. Add -condebug to its launch options and run \
-             the game once. F1 has the steps. For another game, set the game log path in F2."
+             the game once. F1 has the steps. For another game, set the game log path on Advanced \
+             (F3)."
                 .to_string()
         })
 }
@@ -378,12 +450,12 @@ pub fn find_log(configured: Option<&str>) -> Result<PathBuf, String> {
     let Some(path) = configured else {
         return find_deadlock_log();
     };
-    let path = PathBuf::from(path);
+    let path = local_path(Path::new(path))?;
     if path.is_file() {
         Ok(path)
     } else {
         Err(format!(
-            "No log at {}. Check the game log path in F2.",
+            "No log at {}. Check the game log path on Advanced (F3).",
             path.display()
         ))
     }
@@ -399,7 +471,8 @@ pub fn read_log(configured: Option<&str>) -> Result<(String, Context), String> {
     let start = bytes.saturating_sub(MAX_LOG_BYTES);
     file.seek(SeekFrom::Start(start)).map_err(describe)?;
     let mut raw = Vec::new();
-    file.read_to_end(&mut raw).map_err(describe)?;
+    let mut reader = file.take(MAX_LOG_BYTES);
+    reader.read_to_end(&mut raw).map_err(describe)?;
     let context = Context {
         // The report gets copied to other people, so the user's name stays out of it.
         path: analysis::hide_home(
@@ -477,5 +550,40 @@ mod tests {
         );
         assert!(lines.contains("any block already on stays"), "{lines}");
         assert!(!lines.contains("all relays open"), "{lines}");
+    }
+
+    #[test]
+    fn network_and_device_paths_are_refused() {
+        for path in [
+            r"\\server\share\console.log",
+            r"\\?\C:\Windows\System32\config\SAM",
+            r"\\.\PhysicalDrive0",
+            r"\\?\UNC\server\share\log",
+        ] {
+            assert!(local_path(Path::new(path)).is_err(), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_local_temp_path_is_allowed() {
+        let path = std::env::temp_dir().join("dayshift-path-test.log");
+        let local = local_path(&path).expect("temp is on a local disk");
+        assert!(local.is_absolute());
+    }
+
+    #[test]
+    fn a_symbolic_link_is_refused() {
+        let folder = std::env::temp_dir().join(format!("dayshift-link-{}", std::process::id()));
+        let target = folder.join("real.log");
+        let link = folder.join("link.log");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(&target, "line\n").unwrap();
+        if std::os::windows::fs::symlink_file(&target, &link).is_err() {
+            // Creating links needs Developer Mode or elevation.
+            std::fs::remove_dir_all(&folder).unwrap();
+            return;
+        }
+        assert!(local_path(&link).is_err());
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

@@ -518,10 +518,15 @@ fn settings_changes_reach_what_they_control() {
     run(&mut session, "set config ping_every 30").unwrap();
     assert!(matches!(controls.try_recv(), Ok(Control::PingEvery(30))));
 
-    run(&mut session, "set config log_path D:\\a b\\console.log").unwrap();
+    let log_path = std::env::temp_dir()
+        .join("a b")
+        .join("console.log")
+        .display()
+        .to_string();
+    run(&mut session, &format!("set config log_path {log_path}")).unwrap();
     assert!(matches!(
         controls.try_recv(),
-        Ok(Control::LogPath(Some(path))) if path == "D:\\a b\\console.log"
+        Ok(Control::LogPath(Some(path))) if path == log_path
     ));
 
     run(&mut session, "set config refresh_minutes 0").unwrap();
@@ -666,9 +671,10 @@ fn analyze_log_reports_on_the_configured_file() {
 #[test]
 fn analyze_log_explains_a_missing_file() {
     let (mut session, _, _, _wake) = session();
-    session.settings.log_path = Some(r"Z:\no\such\console.log".to_string());
+    let missing = std::env::temp_dir().join("dayshift-no-such-console.log");
+    session.settings.log_path = Some(missing.display().to_string());
     let error = run(&mut session, "analyze log").unwrap_err();
-    assert!(error.contains(r"Z:\no\such\console.log"), "{error}");
+    assert!(error.contains(&missing.display().to_string()), "{error}");
 }
 
 #[test]
@@ -1011,7 +1017,7 @@ fn update_session() -> (TestSession, FakeUpdates, FakeHost) {
     let updates = FakeUpdates::default();
     *updates.next.lock().unwrap() = Some(update::Manifest {
         product: update::PRODUCT.to_string(),
-        version: "1.0.1".to_string(),
+        version: "9.9.9".to_string(),
         size: 10,
         sha256: "0".repeat(64),
     });
@@ -1023,8 +1029,8 @@ fn update_session() -> (TestSession, FakeUpdates, FakeHost) {
 fn an_update_check_reports_a_newer_version_and_installs_it() {
     let (mut session, updates, host) = update_session();
     run(&mut session, "check update").unwrap();
-    assert_eq!(session.update_state().available_version(), Some("1.0.1"));
-    assert!(session.status().update.available_version() == Some("1.0.1"));
+    assert_eq!(session.update_state().available_version(), Some("9.9.9"));
+    assert!(session.status().update.available_version() == Some("9.9.9"));
 
     run(&mut session, "install update").unwrap();
     assert_eq!(updates.installs.load(Ordering::Relaxed), 1);
@@ -1051,4 +1057,26 @@ fn installing_with_nothing_found_says_so() {
     let error = run(&mut session, "install update").unwrap_err();
     assert!(error.contains("check update"));
     assert!(!host.quit.load(Ordering::Relaxed));
+}
+
+#[test]
+fn a_network_log_path_is_refused() {
+    let (mut session, _firewall, _host, _wake) = session();
+    let error = run(
+        &mut session,
+        r"set config log_path \\server\share\console.log",
+    )
+    .unwrap_err();
+    assert!(error.contains("local") || error.contains("UNC"), "{error}");
+}
+
+#[test]
+fn a_local_log_path_is_accepted() {
+    let (mut session, _firewall, _host, _wake) = session();
+    let path = std::env::temp_dir().join("dayshift-session-test.log");
+    run(
+        &mut session,
+        &format!("set config log_path {}", path.display()),
+    )
+    .unwrap();
 }

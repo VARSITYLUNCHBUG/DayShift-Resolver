@@ -61,6 +61,15 @@ impl Client {
                 "WinHttpOpen",
             )?;
             WinHttpSetTimeouts(session.0, 5_000, 5_000, 5_000, 15_000);
+            // GitHub redirects release assets to another HTTPS host. Never allow a redirect down
+            // to plain HTTP; the default is already this, but pin it.
+            let policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+            WinHttpSetOption(
+                session.0,
+                WINHTTP_OPTION_REDIRECT_POLICY,
+                (&raw const policy).cast(),
+                4,
+            );
             WinHttpSetOption(
                 session.0,
                 WINHTTP_OPTION_DECOMPRESSION,

@@ -1,6 +1,6 @@
 [package]
 name = "dl-conn-rs"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2024"
 publish = false
 license = "MIT"
@@ -35,6 +35,7 @@ features = [
     "Win32_Networking_WinHttp",
     "Win32_Networking_WinSock",
     "Win32_Security",
+    "Win32_Security_Authorization",
     "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
@@ -45,6 +46,7 @@ features = [
     "Win32_System_Rpc",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
 
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
@@ -65,3 +67,4 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+

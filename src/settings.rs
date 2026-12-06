@@ -5,8 +5,13 @@
 
 use crate::diag;
 use std::fmt::Write as _;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write as _;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT,
+};
 
 /// How a setting's value is edited.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -392,6 +397,12 @@ pub fn default_path() -> Option<PathBuf> {
 
 /// A missing file is normal and gives the defaults.
 pub fn load(path: &Path) -> (Settings, Vec<String>) {
+    if let Err(error) = diag::local_path(path) {
+        return (
+            Settings::default(),
+            vec![format!("settings: can't read the file: {error}")],
+        );
+    }
     match fs::read_to_string(path) {
         Ok(text) => Settings::parse(&text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -406,15 +417,31 @@ pub fn load(path: &Path) -> (Settings, Vec<String>) {
     }
 }
 
-/// Writes through a temporary file, so a crash can't leave half a settings file behind.
+/// Writes through a temporary file, so a crash can't leave half a settings file behind. Both paths
+/// are checked for links first: this process runs as administrator, so following one could write
+/// somewhere the user didn't choose.
 pub fn save(path: &Path, settings: &Settings) -> Result<(), String> {
+    let path = diag::local_path(path)?;
+    let temporary = path.with_extension("ini.tmp");
+    let temporary = diag::local_path(&temporary)?;
     let write = || -> std::io::Result<()> {
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder)?;
         }
-        let temporary = path.with_extension("ini.tmp");
-        fs::write(&temporary, settings.to_text())?;
-        fs::rename(&temporary, path)
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(&temporary)?;
+        if file.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "the settings file is a link",
+            ));
+        }
+        file.write_all(settings.to_text().as_bytes())?;
+        fs::rename(&temporary, &path)
     };
     write().map_err(|error| error.to_string())
 }

@@ -53,3 +53,9 @@ not inherit admin rights.
 
 Clear the block, delete the exe and any update leftovers, and delete `%LOCALAPPDATA%\dl-conn-rs`.
 Restart the PC to drop any filter that is still active.
+
+## Reporting a security problem
+
+Please use the private reporting link in the [security policy](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/blob/main/SECURITY.md),
+not a public issue.
+

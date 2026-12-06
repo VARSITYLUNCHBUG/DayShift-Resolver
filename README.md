@@ -205,6 +205,12 @@ for the release build, update keys, checks and live tests.
 - [Troubleshooting](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki/Troubleshooting)
 - [Glossary](https://github.com/VARSITYLUNCHBUG/dl-conn-rs/wiki/Glossary)
 
+## Security
+
+Please report vulnerabilities privately, not in a public issue. See [SECURITY.md](SECURITY.md).
+The app runs as administrator, so reports about path handling, the updater, named objects or the
+WFP block are especially welcome.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE). Third-party crate and font licences ship with each release in

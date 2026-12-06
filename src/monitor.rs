@@ -22,6 +22,8 @@ const LOG_EVERY: Duration = Duration::from_secs(5);
 const SEARCH_EVERY: Duration = Duration::from_secs(30);
 /// On a first read, skip most of a huge log. Its end holds the current state.
 const MAX_FIRST_READ: u64 = diag::MAX_LOG_BYTES;
+/// An unterminated line can't grow without bound while the file is being written.
+const MAX_PARTIAL: usize = 1 << 20;
 /// The last value holds for this many misses, because single ICMP failures are common here.
 const HOLD_MISSES: u32 = 2;
 /// How long a running game's log can stay unchanged before it counts as not being written. A logging
@@ -437,6 +439,10 @@ impl LogTail {
     fn feed(&mut self, bytes: &[u8]) {
         self.offset += bytes.len() as u64;
         self.partial.extend_from_slice(bytes);
+        if self.partial.len() > MAX_PARTIAL {
+            let excess = self.partial.len() - MAX_PARTIAL;
+            self.partial.drain(..excess);
+        }
         let Some(end) = self.partial.iter().rposition(|byte| *byte == b'\n') else {
             return;
         };

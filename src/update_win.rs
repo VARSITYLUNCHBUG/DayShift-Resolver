@@ -41,8 +41,9 @@ impl Updates for Client {
             .get(&release_path(update::EXE), http::MAX_UPDATE)
             .map_err(|error| format!("couldn't download the update: {error}"))?;
         let hash = sha256(&exe)?;
-        update::check_download(manifest, exe.len(), &update::encode_hex(&hash))?;
-        swap(&exe)
+        let expected = update::encode_hex(&hash);
+        update::check_download(manifest, exe.len(), &expected)?;
+        swap(&exe, &expected)
     }
 }
 
@@ -174,8 +175,9 @@ fn sibling(exe: &Path, suffix: &str) -> PathBuf {
     exe.with_file_name(name)
 }
 
-/// Writes the new exe beside the old and puts it in place, keeping the old one as `.old`.
-fn place(running: &Path, exe: &[u8]) -> Result<(), String> {
+/// Writes the new exe beside the old and puts it in place, keeping the old one as `.old`. The bytes
+/// written are hashed again, so a short write or a swap of the temporary file is refused.
+fn place(running: &Path, exe: &[u8], expected: &str) -> Result<(), String> {
     let new = sibling(running, ".new");
     let old = sibling(running, ".old");
     fs::write(&new, exe).map_err(|error| {
@@ -184,6 +186,15 @@ fn place(running: &Path, exe: &[u8]) -> Result<(), String> {
              write, or download it by hand."
         )
     })?;
+    let written = fs::read(&new).map_err(|error| {
+        let _ = fs::remove_file(&new);
+        format!("the update couldn't be read back: {error}")
+    })?;
+    let actual = sha256(&written)?;
+    if !update::encode_hex(&actual).eq_ignore_ascii_case(expected) {
+        let _ = fs::remove_file(&new);
+        return Err("the update changed while it was written".to_string());
+    }
     fs::rename(running, &old).map_err(|error| {
         let _ = fs::remove_file(&new);
         format!("the running app couldn't be replaced: {error}")
@@ -196,10 +207,10 @@ fn place(running: &Path, exe: &[u8]) -> Result<(), String> {
 }
 
 /// Puts the new exe in place, starts it, and leaves the old one for the new copy to delete.
-fn swap(exe: &[u8]) -> Result<(), String> {
+fn swap(exe: &[u8], expected: &str) -> Result<(), String> {
     let running =
         std::env::current_exe().map_err(|error| format!("can't find the app: {error}"))?;
-    place(&running, exe)?;
+    place(&running, exe, expected)?;
     // The new copy must not see this one's mutex and think a second copy is already running.
     crate::ui::release_mutex();
     match std::process::Command::new(&running).spawn() {
@@ -283,12 +294,27 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let running = folder.join("DayShiftResolver.exe");
         std::fs::write(&running, b"old exe").unwrap();
-        place(&running, b"new exe").unwrap();
+        let expected = update::encode_hex(&sha256(b"new exe").unwrap());
+        place(&running, b"new exe", &expected).unwrap();
         assert_eq!(std::fs::read(&running).unwrap(), b"new exe");
         assert_eq!(
             std::fs::read(folder.join("DayShiftResolver.exe.old")).unwrap(),
             b"old exe"
         );
+        assert!(!folder.join("DayShiftResolver.exe.new").exists());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_changed_temporary_file_is_refused() {
+        let folder =
+            std::env::temp_dir().join(format!("dayshift-update-changed-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let running = folder.join("DayShiftResolver.exe");
+        std::fs::write(&running, b"old exe").unwrap();
+        let error = place(&running, b"new exe", &"0".repeat(64)).unwrap_err();
+        assert!(error.contains("changed"), "{error}");
+        assert_eq!(std::fs::read(&running).unwrap(), b"old exe");
         assert!(!folder.join("DayShiftResolver.exe.new").exists());
         std::fs::remove_dir_all(&folder).unwrap();
     }
